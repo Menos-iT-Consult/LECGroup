@@ -1,0 +1,1172 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
+import { z } from 'zod';
+import { pool } from './db/pool.js';
+import { requireAdmin } from './middleware/auth.js';
+import { requestToPay, getRequestToPayStatus } from './services/momo.js';
+import { sendSMS } from './services/sms.js';
+import { getUploadUrl } from './services/r2.js';
+import { getEmailDeliveryStatus, sendEmail } from './services/email.js';
+import type { ErrorRequestHandler } from 'express';
+import type {
+  AdminPasswordRecord, PaymentSettingsRecord, ProgramRecord,
+  PageSettingsRecord, RegistrationProgramRecord, RegistrationRecord
+} from './db/records.js';
+
+const app = express();
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173', credentials: true }));
+app.use(express.json());
+app.use(cookieParser());
+app.use(morgan('dev'));
+
+const ticketCode = (): string => `SAS-2027-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+const normalizePhone = (phone: string): string => {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('233')) return `0${digits.slice(3)}`;
+  return digits.startsWith('0') ? digits : `0${digits}`;
+};
+
+type MessageVariables = Record<string, string | number | null | undefined>;
+
+const applyMessageTemplate = (template: string, values: MessageVariables): string =>
+  template.replace(/\{([a-z_]+)\}/gi, (token, key: string) => {
+    const value = values[key];
+    return value === undefined || value === null ? token : String(value);
+  });
+
+async function loadPageSettings(): Promise<Record<string, unknown>> {
+  const { rows } = await pool.query<PageSettingsRecord>('SELECT page_settings FROM platform_settings WHERE id=1');
+  return rows[0]?.page_settings || {};
+}
+
+function messageTemplate(settings: Record<string, unknown>, key: string, fallback: string): string {
+  const value = settings[key];
+  return typeof value === 'string' && value.trim() ? value : fallback;
+}
+
+async function sendTrackedSms(
+  phone: string,
+  message: string,
+  purpose: string,
+  programId?: string,
+  registrationId?: string
+): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
+  let status: 'SENT' | 'SKIPPED' | 'FAILED' = 'SENT';
+  let providerResponse: string | null = null;
+  let errorMessage: string | null = null;
+  try {
+    const result = await sendSMS(phone, message);
+    if (typeof result === 'object') status = 'SKIPPED';
+    else providerResponse = result;
+  } catch (error: unknown) {
+    status = 'FAILED';
+    errorMessage = error instanceof Error ? error.message : 'SMS delivery failed';
+  }
+  await pool.query(
+    `INSERT INTO sms_logs (registration_id,program_id,purpose,recipient,message,status,provider_response,error)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [registrationId || null,programId || null,purpose,phone,message,status,providerResponse,errorMessage]
+  );
+  return status;
+}
+
+async function sendTrackedEmail(to: string, subject: string, body: string): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
+  let status: 'SENT' | 'SKIPPED' | 'FAILED' = 'SENT';
+  let errorMessage: string | null = null;
+  try {
+    const result = await sendEmail(to, subject, body);
+    if (!result.sent) status = 'SKIPPED';
+  } catch (error: unknown) {
+    status = 'FAILED';
+    errorMessage = error instanceof Error ? error.message : 'Email delivery failed';
+  }
+  await pool.query(
+    `INSERT INTO email_logs (recipient,subject,body,status,error) VALUES ($1,$2,$3,$4,$5)`,
+    [to,subject,body,status,errorMessage]
+  );
+  return status;
+}
+
+const formQuestionSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,60}$/),
+  label: z.string().trim().min(1).max(160),
+  type: z.enum(['short_text','paragraph','email','number','date','single_choice','multiple_choice','dropdown','checkbox']),
+  required: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(120)).max(30)
+});
+
+const httpUrlSchema = z.string().trim().url().refine(value => /^https?:\/\//i.test(value), 'URL must use HTTP or HTTPS');
+const imageUrlSchema = z.union([httpUrlSchema, z.string().trim().regex(/^\/(?!\/).+/, 'Use an absolute URL or a site-relative path')]);
+const optionalSocialUrlSchema = z.string().trim().max(2048).refine(value => value === '' || httpUrlSchema.safeParse(value).success).optional();
+const socialLinksSchema = z.object({
+  social_facebook: optionalSocialUrlSchema,
+  social_instagram: optionalSocialUrlSchema,
+  social_linkedin: optionalSocialUrlSchema,
+  social_youtube: optionalSocialUrlSchema,
+  social_twitter: optionalSocialUrlSchema
+});
+const notificationTemplatesSchema = z.object({
+  registration_email_subject: z.string().trim().max(200).optional(),
+  registration_email_body: z.string().trim().max(5000).optional(),
+  registration_sms_template: z.string().trim().max(500).optional(),
+  waitlist_email_subject: z.string().trim().max(200).optional(),
+  waitlist_email_body: z.string().trim().max(5000).optional(),
+  event_reminder_sms_template: z.string().trim().max(500).optional(),
+  post_event_sms_template: z.string().trim().max(500).optional()
+});
+const optionalText = (limit = 5000) => z.string().trim().max(limit).nullable().optional();
+const optionalOrder = z.coerce.number().int().min(0).optional();
+const optionalPublished = z.boolean().optional();
+const contentUpdateSchemas = {
+  speakers: z.object({
+    name: z.string().trim().min(1).max(160).optional(),
+    role: optionalText(160),
+    organization: optionalText(200),
+    bio: optionalText(),
+    photo_url: optionalText(2048),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  testimonials: z.object({
+    quote: z.string().trim().min(1).max(5000).optional(),
+    person_name: z.string().trim().min(1).max(160).optional(),
+    person_role: optionalText(200),
+    photo_url: optionalText(2048),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  itinerary_items: z.object({
+    date_label: z.string().trim().min(1).max(120).optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    venue: optionalText(200),
+    time_label: optionalText(100),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  impact_stats: z.object({
+    value: z.string().trim().min(1).max(80).optional(),
+    label: z.string().trim().min(1).max(160).optional(),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  media_items: z.object({
+    title: optionalText(200),
+    image_url: imageUrlSchema.optional(),
+    caption: optionalText(2000),
+    category: optionalText(120),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  program_agenda: z.object({
+    program_id: z.string().uuid().optional(),
+    time_label: optionalText(100),
+    title: z.string().trim().min(1).max(200).optional(),
+    description: optionalText(5000),
+    speaker_name: optionalText(160),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  faqs: z.object({
+    question: z.string().trim().min(1).max(500).optional(),
+    answer: z.string().trim().min(1).max(5000).optional(),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict(),
+  sponsors: z.object({
+    name: z.string().trim().min(1).max(160).optional(),
+    logo_url: imageUrlSchema.optional(),
+    website_url: z.string().trim().max(2048).refine(value => !value || httpUrlSchema.safeParse(value).success).nullable().optional(),
+    tier: optionalText(120),
+    published: optionalPublished,
+    sort_order: optionalOrder
+  }).strict()
+};
+
+class FormAnswerError extends Error {}
+
+async function validateCustomAnswers(formKey: 'registration' | 'partner', answers: unknown): Promise<Record<string, unknown>> {
+  const parsedAnswers = z.record(z.string(), z.unknown()).parse(answers ?? {});
+  const result = await pool.query<{ fields: Array<z.infer<typeof formQuestionSchema>> }>(
+    'SELECT fields FROM form_definitions WHERE form_key=$1',
+    [formKey]
+  );
+  const fields = result.rows[0]?.fields ?? [];
+  const allowedIds = new Set(fields.map(field => field.id));
+  const unknownId = Object.keys(parsedAnswers).find(id => !allowedIds.has(id));
+  if (unknownId) throw new FormAnswerError(`Unknown form question: ${unknownId}`);
+
+  for (const field of fields) {
+    const answer = parsedAnswers[field.id];
+    const isEmpty = answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0) || (field.type === 'checkbox' && answer === false);
+    if (field.required && isEmpty) throw new FormAnswerError(`${field.label} is required`);
+    if (isEmpty) continue;
+
+    if (field.type === 'checkbox') {
+      if (typeof answer !== 'boolean') throw new FormAnswerError(`${field.label} must be answered with true or false`);
+    } else if (field.type === 'multiple_choice') {
+      if (!Array.isArray(answer) || answer.length > 30 || new Set(answer).size !== answer.length || answer.some(value => typeof value !== 'string' || !field.options.includes(value))) {
+        throw new FormAnswerError(`Select valid answers for ${field.label}`);
+      }
+    } else {
+      if (typeof answer !== 'string') throw new FormAnswerError(`${field.label} must be text`);
+      if (['single_choice','dropdown'].includes(field.type) && !field.options.includes(answer)) {
+        throw new FormAnswerError(`Select a valid option for ${field.label}`);
+      }
+      if (field.type === 'email' && !z.email().safeParse(answer).success) throw new FormAnswerError(`${field.label} must be a valid email address`);
+      if (field.type === 'number' && (!answer.trim() || !Number.isFinite(Number(answer)))) throw new FormAnswerError(`${field.label} must be a number`);
+      if (field.type === 'date' && !z.iso.date().safeParse(answer).success) throw new FormAnswerError(`${field.label} must be a valid date`);
+      if (answer.length > 5000) throw new FormAnswerError(`${field.label} is too long`);
+    }
+  }
+  return parsedAnswers;
+}
+
+app.get('/api/health', async (_, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, database: 'connected' });
+  } catch (error) {
+    console.error('Health check could not reach the database', error);
+    res.status(503).json({ ok: false, database: 'unavailable' });
+  }
+});
+
+app.get('/api/forms/:formKey', async (req, res, next) => {
+  try {
+    const key = z.enum(['registration','partner']).parse(req.params.formKey);
+    const { rows } = await pool.query('SELECT fields FROM form_definitions WHERE form_key=$1', [key]);
+    res.json(rows[0]?.fields || []);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/forms/:formKey', requireAdmin, async (req, res, next) => {
+  try {
+    const key = z.enum(['registration','partner']).parse(req.params.formKey);
+    const fields = z.array(formQuestionSchema).max(30).parse(req.body.fields);
+    const ids = fields.map(field => field.id);
+    if (new Set(ids).size !== ids.length) return res.status(400).json({ error: 'Question IDs must be unique' });
+    if (fields.some(field => new Set(field.options).size !== field.options.length)) {
+      return res.status(400).json({ error: 'Answer choices must be unique within each question' });
+    }
+    if (fields.some(field => ['single_choice','multiple_choice','dropdown'].includes(field.type) && field.options.length === 0)) {
+      return res.status(400).json({ error: 'Choice questions must have at least one answer option' });
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO form_definitions (form_key,fields,updated_at) VALUES ($1,$2::jsonb,NOW())
+       ON CONFLICT (form_key) DO UPDATE SET fields=EXCLUDED.fields,updated_at=NOW() RETURNING fields`,
+      [key,JSON.stringify(fields)]
+    );
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('form.updated','form',$1)`, [JSON.stringify({ form_key: key, field_count: fields.length })]);
+    res.json(rows[0].fields);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/programs', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query<ProgramRecord & { remaining_seats: string }>(`
+      SELECT p.*, GREATEST(p.capacity - COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')), 0) AS remaining_seats
+      FROM programs p LEFT JOIN registrations r ON r.program_id=p.id
+      WHERE p.status='OPEN'
+      GROUP BY p.id ORDER BY p.created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/programs/:slug', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query<ProgramRecord & { remaining_seats: string }>(`
+      SELECT p.*, GREATEST(p.capacity - COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')), 0) AS remaining_seats
+      FROM programs p LEFT JOIN registrations r ON r.program_id=p.id
+      WHERE p.slug=$1 GROUP BY p.id`, [req.params.slug]);
+    if (!rows.length) return res.status(404).json({ error: 'Program not found' });
+    const speakers = await pool.query(`SELECT s.*, ps.topic FROM speakers s JOIN program_speakers ps ON ps.speaker_id=s.id WHERE ps.program_id=$1 AND s.published=true ORDER BY s.sort_order,s.name`, [rows[0].id]);
+    res.json({ ...rows[0], speakers: speakers.rows });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/settings/payment', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query<PaymentSettingsRecord>(`SELECT momo_api_enabled,fallback_enabled,fallback_network,fallback_number,fallback_account_name,fallback_instructions FROM platform_settings WHERE id=1`);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/settings/pages', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query<PageSettingsRecord>(`SELECT page_settings FROM platform_settings WHERE id=1`);
+    res.json(rows[0]?.page_settings || {});
+  } catch (error) { next(error); }
+});
+
+app.get('/api/content/home', async (_, res, next) => {
+  try {
+    const [speakers, testimonials, itinerary, stats, media, faqs, sponsors] = await Promise.all([
+      pool.query(`SELECT * FROM speakers WHERE published=true ORDER BY sort_order,name LIMIT 20`),
+      pool.query(`SELECT * FROM testimonials WHERE published=true ORDER BY sort_order,id`),
+      pool.query(`SELECT * FROM itinerary_items WHERE published=true ORDER BY sort_order,date_label`),
+      pool.query(`SELECT * FROM impact_stats WHERE published=true ORDER BY sort_order`),
+      pool.query(`SELECT * FROM media_items WHERE published=true ORDER BY sort_order,id`),
+      pool.query(`SELECT * FROM faqs WHERE published=true ORDER BY sort_order,id`),
+      pool.query(`SELECT * FROM sponsors WHERE published=true ORDER BY sort_order,id`)
+    ]);
+    res.json({
+      speakers: speakers.rows,
+      testimonials: testimonials.rows,
+      itinerary: itinerary.rows,
+      impactStats: stats.rows,
+      media: media.rows,
+      faqs: faqs.rows,
+      sponsors: sponsors.rows
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/metadata', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM site_metadata WHERE id=1`);
+    res.json(rows[0] || {});
+  } catch (error) { next(error); }
+});
+
+app.get('/api/programs/:slug/agenda', async (req, res, next) => {
+  try {
+    const program = await pool.query(`SELECT id FROM programs WHERE slug=$1`, [req.params.slug]);
+    if (!program.rows.length) return res.status(404).json({ error: 'Program not found' });
+    const [agenda, speakers] = await Promise.all([
+      pool.query(`SELECT * FROM program_agenda WHERE program_id=$1 AND published=true ORDER BY sort_order,time_label`, [program.rows[0].id]),
+      pool.query(`SELECT s.* FROM speakers s JOIN program_speakers ps ON ps.speaker_id=s.id WHERE ps.program_id=$1 AND s.published=true ORDER BY s.sort_order,s.name`, [program.rows[0].id])
+    ]);
+    res.json({ agenda: agenda.rows, speakers: speakers.rows });
+  } catch (error) { next(error); }
+});
+
+const registrationSchema = z.object({
+  program_id: z.string().uuid(),
+  full_name: z.string().trim().min(2),
+  email: z.email(),
+  phone: z.string().trim().min(9),
+  communications_opt_in: z.boolean().optional().default(false),
+  institution: z.string().optional(),
+  level_or_role: z.string().optional(),
+  payment_method: z.enum(['FREE', 'MOMO_API', 'MOMO_FALLBACK']).optional(),
+  momo_transaction_id: z.string().optional(),
+  promo_code: z.string().optional(),
+  custom_answers: z.record(z.string(), z.unknown()).optional()
+});
+
+app.post('/api/registrations', async (req, res, next) => {
+  try {
+    const data = registrationSchema.parse(req.body);
+    const customAnswers = await validateCustomAnswers('registration', data.custom_answers);
+    const programResult = await pool.query<ProgramRecord>('SELECT * FROM programs WHERE id=$1', [data.program_id]);
+    if (!programResult.rows.length) return res.status(404).json({ error: 'Program not found' });
+    const program = programResult.rows[0];
+    const count = await pool.query(`SELECT COUNT(*)::int FROM registrations WHERE program_id=$1 AND payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')`, [program.id]);
+    if (Number(count.rows[0].count) >= program.capacity) return res.status(409).json({ error: 'This program is full' });
+    let discountAmount = 0;
+    let promoCode = data.promo_code?.trim().toUpperCase() || null;
+    if (promoCode) {
+      const promo = await pool.query<{ discount_percent: string; discount_amount: string }>(`SELECT discount_percent,discount_amount FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [promoCode]);
+      if (!promo.rows.length) return res.status(400).json({ error: 'Promo code is invalid or expired' });
+      discountAmount = Math.max(0, Number(promo.rows[0].discount_amount) || (Number(program.price_ghs) * Number(promo.rows[0].discount_percent) / 100));
+    }
+    const chargeAmount = Math.max(0, Number(program.price_ghs) - discountAmount);
+
+    const ticketCodeValue = ticketCode();
+    const phone = normalizePhone(data.phone);
+    let paymentMethod = 'FREE';
+    let paymentStatus = 'FREE';
+    let momoReferenceId = null;
+    let payerNumber = null;
+    let amountPaid = 0;
+
+    if (program.is_paid) {
+      paymentMethod = data.payment_method || 'MOMO_FALLBACK';
+      if (paymentMethod === 'MOMO_API') {
+        paymentStatus = 'PENDING_API';
+      } else if (paymentMethod === 'MOMO_FALLBACK') {
+        if (!data.momo_transaction_id) return res.status(400).json({ error: 'MoMo Transaction ID is required for fallback payment' });
+        paymentStatus = 'PENDING_VERIFY';
+        momoReferenceId = data.momo_transaction_id;
+      } else {
+        return res.status(400).json({ error: 'Invalid payment method' });
+      }
+    }
+
+    const inserted = await pool.query<RegistrationRecord>(`
+      INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,custom_answers)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
+      [program.id,ticketCodeValue,data.full_name,data.email,phone,data.communications_opt_in,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
+    const registration = inserted.rows[0];
+
+    const pageSettings = await loadPageSettings();
+    const messageValues = { name: data.full_name, ticket_code: ticketCodeValue, program: program.title, date: program.date_display, venue: program.venue, city: program.city };
+    if (paymentStatus === 'FREE') {
+      await sendTrackedSms(phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Your Success Africa pass is confirmed. Ticket: {ticket_code}. {program}.'), messageValues), 'registration_confirmation', program.id, registration.id);
+      await sendTrackedEmail(
+        data.email,
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), messageValues)
+      );
+    } else if (paymentStatus === 'PENDING_VERIFY') {
+      await sendTrackedSms(phone, `Your transfer for ${program.title} is received. Ticket: ${ticketCodeValue}. Verification is pending.`, 'payment_pending_verification', program.id, registration.id);
+    } else if (paymentStatus === 'PENDING_API') {
+      const settings = await pool.query<{ momo_api_enabled: boolean }>('SELECT momo_api_enabled FROM platform_settings WHERE id=1');
+      if (!settings.rows[0].momo_api_enabled) return res.status(400).json({ error: 'Instant MoMo is currently unavailable' });
+      const referenceId = await requestToPay({ phone, amount: chargeAmount, externalId: registration.id });
+      await pool.query('UPDATE registrations SET momo_reference_id=$1,payer_momo_number=$2 WHERE id=$3', [referenceId,phone,registration.id]);
+      registration.momo_reference_id = referenceId;
+    }
+    res.status(201).json(registration);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/waiting-list', async (req, res, next) => {
+  try {
+    const data = z.object({
+      program_id: z.string().uuid(),
+      full_name: z.string().trim().min(2),
+      email: z.email(),
+      phone: z.string().trim().min(9)
+    }).parse(req.body);
+    const { rows } = await pool.query<{ id: string; program_id: string }>(
+      `INSERT INTO waiting_list (program_id,full_name,email,phone)
+       SELECT p.id,$2,$3,$4 FROM programs p WHERE p.id=$1 AND p.status='OPEN'
+       RETURNING id,program_id`,
+      [data.program_id,data.full_name,data.email,normalizePhone(data.phone)]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Program is not available for the waitlist' });
+    const program = await pool.query<{ title: string }>('SELECT title FROM programs WHERE id=$1', [rows[0].program_id]);
+    if (!program.rows.length) return res.status(404).json({ error: 'Program is not available for the waitlist' });
+    const pageSettings = await loadPageSettings();
+    const variables = { name: data.full_name, program: program.rows[0].title };
+    await sendTrackedEmail(
+      data.email,
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_subject', 'Success Africa waitlist confirmation'), variables),
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_body', 'You have been added to the waitlist for {program}. We will contact you if a place becomes available.'), variables)
+    );
+    res.status(201).json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/promo-codes/validate', async (req, res, next) => {
+  try {
+    const code = z.object({ code: z.string().trim().min(1) }).parse(req.body).code;
+    const { rows } = await pool.query(`SELECT * FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [code]);
+    if (!rows.length) return res.status(404).json({ error: 'Promo code is invalid or expired' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/registrations/:id/cancel', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query<RegistrationRecord>(`UPDATE registrations SET canceled_at=NOW(),payment_status='FAILED' WHERE id=$1 AND canceled_at IS NULL RETURNING *`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Registration not found or already canceled' });
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('registration.canceled','registration',$1,$2)`, [req.params.id,JSON.stringify({ ticket_code: rows[0].ticket_code })]);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/registrations/:id/refund', async (req, res, next) => {
+  try {
+    const data = z.object({ reason: z.string().optional() }).parse(req.body);
+    const registration = await pool.query(`SELECT id FROM registrations WHERE id=$1`, [req.params.id]);
+    if (!registration.rows.length) return res.status(404).json({ error: 'Registration not found' });
+    await pool.query(`INSERT INTO refund_requests (registration_id,reason) VALUES ($1,$2)`, [req.params.id,data.reason || null]);
+    await pool.query(`UPDATE registrations SET refund_status='REQUESTED' WHERE id=$1`, [req.params.id]);
+    res.status(201).json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/registrations/:id/payment-status', async (req, res, next) => {
+  try {
+    const result = await pool.query<RegistrationProgramRecord>('SELECT r.*,p.title,p.price_ghs FROM registrations r JOIN programs p ON p.id=r.program_id WHERE r.id=$1', [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Registration not found' });
+    const registration = result.rows[0];
+    if (registration.payment_status !== 'PENDING_API') return res.json({ status: registration.payment_status });
+    if (!registration.momo_reference_id) return res.status(409).json({ error: 'MoMo reference is unavailable' });
+    const momo = await getRequestToPayStatus(registration.momo_reference_id);
+    if (momo.status === 'SUCCESSFUL') {
+      const paidAmount = Math.max(0, Number(registration.price_ghs) - Number((registration as RegistrationRecord & { discount_amount_ghs?: number }).discount_amount_ghs || 0));
+      const { rowCount } = await pool.query(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=$1 WHERE id=$2 AND payment_status='PENDING_API'`, [paidAmount,registration.id]);
+      if (rowCount) {
+        const pageSettings = await loadPageSettings();
+        const values = { name: registration.full_name, ticket_code: registration.ticket_code, program: registration.title, date: registration.date_display, venue: registration.venue };
+        await sendTrackedSms(registration.phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Payment confirmed! Your seat is secured. Ticket: {ticket_code}. {program}.'), values), 'payment_confirmed', registration.program_id, registration.id);
+        await sendTrackedEmail(
+          registration.email,
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values)
+        );
+      }
+      return res.json({ status: 'PAID' });
+    }
+    if (momo.status === 'FAILED') {
+      await pool.query(`UPDATE registrations SET payment_status='FAILED' WHERE id=$1`, [registration.id]);
+      return res.json({ status: 'FAILED' });
+    }
+    res.json({ status: 'PENDING_API' });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/momo/webhook', async (req, res) => {
+  const reference = req.body?.referenceId || req.body?.externalId;
+  if (!reference) return res.status(400).json({ error: 'Missing reference' });
+  res.status(200).json({ received: true });
+});
+
+app.get('/api/tickets/:ticketCode', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query<RegistrationRecord & { title: string; venue: string | null; city: string | null; date_display: string | null; start_date: Date | null }>(`SELECT r.*,p.title,p.venue,p.city,p.date_display,p.start_date FROM registrations r JOIN programs p ON p.id=r.program_id WHERE r.ticket_code=$1`, [req.params.ticketCode]);
+    if (!rows.length) return res.status(404).json({ error: 'Invalid ticket code' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/partners', async (req, res, next) => {
+  try {
+    const schema = z.object({
+      organization_name: z.string().min(2), contact_person: z.string().min(2),
+      email: z.email(), phone: z.string().min(9), interest_type: z.string(),
+      message: z.string().optional(),
+      custom_answers: z.record(z.string(), z.unknown()).optional()
+    });
+    const data = schema.parse(req.body);
+    const customAnswers = await validateCustomAnswers('partner', data.custom_answers);
+    await pool.query(`INSERT INTO partner_inquiries (organization_name,contact_person,email,phone,interest_type,message,custom_answers) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`, [data.organization_name,data.contact_person,data.email,data.phone,data.interest_type,data.message || null,JSON.stringify(customAnswers)]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('partner.inquiry_submitted','partner_inquiry',$1)`, [JSON.stringify({ email: data.email, interest_type: data.interest_type })]);
+    res.status(201).json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+const adminLoginAttempts = new Map<string, { count: number; retryAfter: number }>();
+
+app.post('/api/admin/login', async (req, res, next) => {
+  try {
+    const { email, password } = z.object({
+      email: z.string().trim().email('A valid email is required').transform(value => value.toLowerCase()),
+      password: z.string().min(1, 'Password is required')
+    }).parse(req.body);
+    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+    const attempt = adminLoginAttempts.get(clientKey);
+    if (attempt && attempt.retryAfter > Date.now()) {
+      res.setHeader('Retry-After', String(Math.ceil((attempt.retryAfter - Date.now()) / 1000)));
+      return res.status(429).json({ error: 'Too many login attempts. Try again later.' });
+    }
+    const [{ rows: roleRows }, { rows: settingsRows }] = await Promise.all([
+      pool.query<{ role: string }>('SELECT role FROM admin_roles WHERE LOWER(email)=LOWER($1) AND active=true', [email]),
+      pool.query<AdminPasswordRecord>('SELECT admin_password_hash FROM platform_settings WHERE id=1')
+    ]);
+    let hash = settingsRows[0]?.admin_password_hash;
+    if (!hash) {
+      hash = await bcrypt.hash(process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@2027', 12);
+      await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [hash]);
+    }
+    if (!roleRows.length || !hash || !(await bcrypt.compare(password, hash))) {
+      const count = (attempt?.count || 0) + 1;
+      adminLoginAttempts.set(clientKey, {
+        count,
+        retryAfter: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0
+      });
+      await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('admin.login_failed','auth',$1)`, [JSON.stringify({ email, ip: clientKey })]);
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+    adminLoginAttempts.delete(clientKey);
+    const jwtSecret = process.env.JWT_SECRET;
+    if (process.env.NODE_ENV === 'production' && (!jwtSecret || jwtSecret === 'development-secret')) {
+      return res.status(500).json({ error: 'Admin authentication is not configured' });
+    }
+    const token = jwt.sign({ role: roleRows[0].role, email }, jwtSecret || 'development-secret', { expiresIn: '12h', issuer: 'success-africa', audience: 'admin' });
+    res.cookie('adminToken', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 43200000 });
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('admin.login','auth',$1)`, [JSON.stringify({ email, ip: clientKey })]);
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/session', requireAdmin, async (_req, res) => {
+  res.json({ authenticated: true });
+});
+
+app.post('/api/admin/logout', async (_req, res) => {
+  res.clearCookie('adminToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
+  res.json({ ok: true });
+});
+
+app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      current_password: z.string().min(1),
+      new_password: z.string().min(12, 'New password must be at least 12 characters')
+    }).parse(req.body);
+    const { rows } = await pool.query<AdminPasswordRecord>('SELECT admin_password_hash FROM platform_settings WHERE id=1');
+    const hash = rows[0]?.admin_password_hash;
+    if (!hash || !(await bcrypt.compare(data.current_password, hash))) {
+      return res.status(400).json({ error: 'Current password is incorrect' });
+    }
+    const nextHash = await bcrypt.hash(data.new_password, 12);
+    await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [nextHash]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type) VALUES ('admin.password_changed','auth')`);
+    res.clearCookie('adminToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/dashboard', requireAdmin, async (_, res, next) => {
+  try {
+    const [total, revenue, pending, checked, programs, daily] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int count FROM registrations`),
+      pool.query(`SELECT COALESCE(SUM(amount_paid_ghs),0)::numeric revenue FROM registrations WHERE payment_status='PAID'`),
+      pool.query(`SELECT COUNT(*)::int count FROM registrations WHERE payment_status='PENDING_VERIFY'`),
+      pool.query(`SELECT COUNT(*)::int count FROM registrations WHERE checked_in=true`),
+      pool.query(`SELECT p.title,p.type,p.capacity,COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY'))::int total,COUNT(r.id) FILTER (WHERE r.checked_in)::int checked_in,COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)::numeric paid_revenue FROM programs p LEFT JOIN registrations r ON r.program_id=p.id GROUP BY p.id,p.title,p.type,p.capacity ORDER BY p.created_at DESC`),
+      pool.query(`SELECT TO_CHAR(day,'YYYY-MM-DD') AS date,COUNT(r.id)::int AS count
+        FROM generate_series(CURRENT_DATE - 13,CURRENT_DATE,INTERVAL '1 day') AS day
+        LEFT JOIN registrations r ON r.created_at >= day AND r.created_at < day + INTERVAL '1 day'
+        GROUP BY day ORDER BY day`)
+    ]);
+    res.json({
+      total: total.rows[0].count,
+      revenue: Number(revenue.rows[0].revenue),
+      pending: pending.rows[0].count,
+      checked_in: checked.rows[0].count,
+      programs: programs.rows.map(row => ({ ...row, paid_revenue: Number(row.paid_revenue) })),
+      daily: daily.rows
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/readiness', requireAdmin, async (_, res, next) => {
+  try {
+    const [ { rows: settingsRows }] = await Promise.all([
+      pool.query<{ momo_api_enabled: boolean; fallback_enabled: boolean }>(
+        'SELECT momo_api_enabled,fallback_enabled FROM platform_settings WHERE id=1'
+      )
+    ]);
+    const production = process.env.NODE_ENV === 'production';
+    const momoEnabled = settingsRows[0]?.momo_api_enabled !== false;
+    const fallbackEnabled = settingsRows[0]?.fallback_enabled !== false;
+    const emailStatus = getEmailDeliveryStatus();
+    const momoConfigured = Boolean(process.env.MOMO_SUBSCRIPTION_KEY && process.env.MOMO_API_USER && process.env.MOMO_API_KEY && (!production || process.env.MOMO_CALLBACK_URL?.startsWith('https://')));
+    const checks = [
+      { key: 'database', label: 'Database', ready: true, detail: 'Connected' },
+      { key: 'session', label: 'Admin session security', ready: Boolean(process.env.JWT_SECRET && (!production || process.env.JWT_SECRET !== 'development-secret')), detail: process.env.JWT_SECRET ? 'Secret configured' : 'JWT_SECRET is missing' },
+      { key: 'momo', label: 'Payment options', ready: (!momoEnabled || momoConfigured) && (fallbackEnabled || momoEnabled && momoConfigured), detail: `${momoEnabled && momoConfigured ? 'Instant MoMo ready' : momoEnabled ? 'Instant MoMo credentials are incomplete' : 'Instant MoMo disabled'} · ${fallbackEnabled ? 'manual transfer enabled' : 'manual transfer disabled'}` },
+      { key: 'email', label: 'Email delivery', ...emailStatus },
+      { key: 'sms', label: 'SMS delivery', ready: Boolean(process.env.MNOTIFY_API_KEY), detail: process.env.MNOTIFY_API_KEY ? 'mNotify configured' : 'MNOTIFY_API_KEY is missing' },
+      { key: 'cron', label: 'Scheduled event messages', ready: Boolean(process.env.CRON_SECRET), detail: process.env.CRON_SECRET ? 'Cron authorization configured' : 'CRON_SECRET is missing' }
+    ];
+    res.json({ production, ready: checks.every(check => check.ready), checks });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/waiting-list', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT w.id,w.program_id,w.full_name,w.email,w.phone,w.created_at,p.title
+      FROM waiting_list w JOIN programs p ON p.id=w.program_id
+      ORDER BY w.created_at ASC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/admin/waiting-list/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rowCount } = await pool.query('DELETE FROM waiting_list WHERE id=$1', [id]);
+    if (!rowCount) return res.status(404).json({ error: 'Waitlist entry not found' });
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,entity_id) VALUES ('waitlist.entry_removed','waiting_list',$1)`, [id]);
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/waiting-list/export', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT w.full_name,w.email,w.phone,p.title AS program,w.created_at
+      FROM waiting_list w JOIN programs p ON p.id=w.program_id
+      ORDER BY w.created_at ASC`);
+    const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"','""')}"`;
+    res.type('text/csv');
+    res.attachment('success-africa-waitlist.csv');
+    res.write('Name,Email,Phone,Program,Joined\n');
+    for (const row of rows) res.write([row.full_name,row.email,row.phone,row.program,row.created_at].map(escape).join(',') + '\n');
+    res.end();
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/programs', requireAdmin, async (req, res, next) => {
+  try {
+    const s = z.object({
+      title:z.string().min(2), slug:z.string().min(2), type:z.enum(['SUMMIT','MASTERCLASS']),
+      category:z.string().optional(), description:z.string().optional(), venue:z.string().optional(),
+      city:z.string().optional(), date_display:z.string().optional(), capacity:z.coerce.number().min(1),
+      start_date:z.string().datetime({ offset: true }).nullable().optional(),
+      end_date:z.string().datetime({ offset: true }).nullable().optional(),
+      is_paid:z.boolean().optional(), price_ghs:z.coerce.number().optional(), banner_url:z.string().optional(),
+      highlights:z.array(z.string()).optional(), status:z.enum(['OPEN','CLOSED','DRAFT']).optional()
+    });
+    const d = s.parse(req.body);
+    if (d.end_date && d.start_date && new Date(d.end_date) < new Date(d.start_date)) {
+      return res.status(400).json({ error: 'Program end date must be after its start date' });
+    }
+    const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [d.title,d.slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/programs/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const d = req.body;
+    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date) WHERE id=$16 RETURNING *`,
+      [d.title,d.slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Program not found' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query<RegistrationRecord & { title: string; date_display: string | null; venue: string | null }>(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=GREATEST(0,(SELECT price_ghs FROM programs WHERE id=registrations.program_id)-COALESCE(discount_amount_ghs,0)) WHERE id=$1 AND payment_status='PENDING_VERIFY' RETURNING registrations.*,(SELECT title FROM programs WHERE id=registrations.program_id) AS title,(SELECT date_display FROM programs WHERE id=registrations.program_id) AS date_display,(SELECT venue FROM programs WHERE id=registrations.program_id) AS venue`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Pending verification not found' });
+    const settings = await loadPageSettings();
+    const values = { name: rows[0].full_name, ticket_code: rows[0].ticket_code, program: rows[0].title, date: rows[0].date_display, venue: rows[0].venue };
+    await sendTrackedSms(rows[0].phone, applyMessageTemplate(messageTemplate(settings, 'registration_sms_template', 'Payment verified! Your seat is confirmed. Ticket: {ticket_code}. {program}.'), values), 'payment_verified', rows[0].program_id, rows[0].id);
+    await sendTrackedEmail(
+      rows[0].email,
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values)
+    );
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/checkin', requireAdmin, async (req, res, next) => {
+  try {
+    const { ticket_code, phone } = req.body;
+    if (!ticket_code && !phone) return res.status(400).json({ error: 'Ticket code or phone is required' });
+    const result = await pool.query<RegistrationRecord & { title: string }>(`SELECT r.*,p.title FROM registrations r JOIN programs p ON p.id=r.program_id WHERE r.ticket_code=$1 OR r.phone=$2 LIMIT 1`, [ticket_code || '', normalizePhone(phone || '')]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Invalid ticket or delegate' });
+    const registration = result.rows[0];
+    if (!['FREE','PAID'].includes(registration.payment_status)) return res.status(409).json({ error: 'Payment not confirmed', status: registration.payment_status, registration });
+    if (registration.checked_in) return res.status(409).json({ error: 'Ticket already used', status: 'USED', registration });
+    const updated = await pool.query<RegistrationRecord>(`UPDATE registrations SET checked_in=true,checked_in_at=NOW() WHERE id=$1 RETURNING *`, [registration.id]);
+    res.json({ ...updated.rows[0], title: registration.title, status: 'VALID' });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/sms/broadcast', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      program_id: z.string().uuid(),
+      message: z.string().trim().min(1).max(500)
+    }).parse(req.body);
+    const { rows } = await pool.query<{ id: string; full_name: string; phone: string; ticket_code: string; program_id: string }>(
+      `SELECT id,program_id,full_name,phone,ticket_code FROM registrations
+       WHERE program_id=$1 AND communications_opt_in=true AND payment_status IN ('FREE','PAID')`,
+      [data.program_id]
+    );
+    const results: Array<'SENT' | 'SKIPPED' | 'FAILED'> = [];
+    for (const person of rows) {
+      const text = applyMessageTemplate(data.message, { name: person.full_name, ticket_code: person.ticket_code });
+      results.push(await sendTrackedSms(person.phone, text, 'admin_broadcast', person.program_id, person.id));
+    }
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('sms.broadcast','sms',$1)`, [JSON.stringify({ program_id: data.program_id, recipients: rows.length })]);
+    res.json({
+      recipients: rows.length,
+      sent: results.filter(status => status === 'SENT').length,
+      skipped: results.filter(status => status === 'SKIPPED').length,
+      failed: results.filter(status => status === 'FAILED').length
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/notifications/logs', requireAdmin, async (_, res, next) => {
+  try {
+    const [emails, sms] = await Promise.all([
+      pool.query(`SELECT id,recipient,subject,status,error,created_at FROM email_logs ORDER BY created_at DESC LIMIT 100`),
+      pool.query(`SELECT id,recipient,purpose,status,error,created_at FROM sms_logs ORDER BY created_at DESC LIMIT 100`)
+    ]);
+    res.json({ emails: emails.rows, sms: sms.rows });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cron/event-reminders', async (req, res, next) => {
+  try {
+    const expected = process.env.CRON_SECRET;
+    const supplied = req.get('authorization')?.replace(/^Bearer\s+/i, '') || '';
+    const expectedBuffer = Buffer.from(expected || '');
+    const suppliedBuffer = Buffer.from(supplied);
+    if (!expected) return res.status(503).json({ error: 'Scheduled messages are not configured' });
+    if (expectedBuffer.length !== suppliedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const settings = await loadPageSettings();
+    const upcoming = await pool.query<{ id: string; program_id: string; full_name: string; phone: string; ticket_code: string; title: string; date_display: string | null; venue: string | null }>(`
+      SELECT r.id,r.program_id,r.full_name,r.phone,r.ticket_code,p.title,p.date_display,p.venue
+      FROM registrations r JOIN programs p ON p.id=r.program_id
+      WHERE r.communications_opt_in=true AND r.payment_status IN ('FREE','PAID')
+        AND p.start_date::date=CURRENT_DATE + INTERVAL '1 day'`);
+    const past = await pool.query<{ id: string; program_id: string; full_name: string; phone: string; ticket_code: string; title: string; date_display: string | null; venue: string | null }>(`
+      SELECT r.id,r.program_id,r.full_name,r.phone,r.ticket_code,p.title,p.date_display,p.venue
+      FROM registrations r JOIN programs p ON p.id=r.program_id
+      WHERE r.communications_opt_in=true AND r.payment_status IN ('FREE','PAID')
+        AND COALESCE(p.end_date,p.start_date)::date=CURRENT_DATE - INTERVAL '1 day'`);
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    const deliver = async (
+      recipients: typeof upcoming.rows,
+      type: 'event_reminder' | 'post_event_followup',
+      templateKey: string,
+      fallback: string
+    ) => {
+      for (const person of recipients) {
+        const { rows: claims } = await pool.query<{ id: string }>(`
+          INSERT INTO event_notification_deliveries (registration_id,notification_type,status)
+          VALUES ($1,$2,'PROCESSING')
+          ON CONFLICT (registration_id,notification_type) DO UPDATE
+            SET status='PROCESSING',error=NULL,updated_at=NOW()
+            WHERE event_notification_deliveries.status IN ('FAILED','SKIPPED')
+              AND event_notification_deliveries.updated_at < NOW() - INTERVAL '15 minutes'
+          RETURNING id`, [person.id,type]);
+        if (!claims.length) continue;
+        const message = applyMessageTemplate(messageTemplate(settings, templateKey, fallback), {
+          name: person.full_name,
+          ticket_code: person.ticket_code,
+          program: person.title,
+          date: person.date_display,
+          venue: person.venue
+        });
+        const status = await sendTrackedSms(person.phone, message, type, person.program_id, person.id);
+        const deliveryStatus = status === 'SENT' ? 'SENT' : status;
+        await pool.query(
+          'UPDATE event_notification_deliveries SET status=$1,error=$2,updated_at=NOW() WHERE id=$3',
+          [deliveryStatus,status === 'FAILED' ? 'SMS provider delivery failed' : null,claims[0].id]
+        );
+        if (status === 'SENT') sent += 1;
+        else if (status === 'SKIPPED') skipped += 1;
+        else failed += 1;
+      }
+    };
+    await deliver(upcoming.rows, 'event_reminder', 'event_reminder_sms_template', 'Hi {name}, your {program} is tomorrow at {venue}. Ticket: {ticket_code}.');
+    await deliver(past.rows, 'post_event_followup', 'post_event_sms_template', 'Thank you for joining {program}, {name}! We hope to see you again. Reply to share your feedback.');
+    res.json({ sent, skipped, failed });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/registrations/export', requireAdmin, async (req, res, next) => {
+  try {
+    const conditions = [];
+    const params = [];
+    if (req.query.program_id) { params.push(req.query.program_id); conditions.push(`r.program_id=$${params.length}`); }
+    if (req.query.payment_status) { params.push(req.query.payment_status); conditions.push(`r.payment_status=$${params.length}`); }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
+    res.setHeader('Content-Type','text/csv');
+    res.setHeader('Content-Disposition','attachment; filename="delegates.csv"');
+    const escape = (v: unknown): string => `"${String(v ?? '').replaceAll('"','""')}"`;
+    res.write(['Ticket','Name','Email','Phone','Institution','Payment','Amount','Checked In','Created','Program','Custom Answers'].join(',') + '\n');
+    for (const r of rows) res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.amount_paid_ghs,r.checked_in,r.created_at,r.title,JSON.stringify(r.custom_answers || {})].map(escape).join(',') + '\n');
+    res.end();
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/settings/payment', requireAdmin, async (req, res, next) => {
+  try {
+    const d = req.body;
+    const { rows } = await pool.query(`UPDATE platform_settings SET momo_api_enabled=COALESCE($1,momo_api_enabled),fallback_enabled=COALESCE($2,fallback_enabled),fallback_number=COALESCE($3,fallback_number),fallback_account_name=COALESCE($4,fallback_account_name),fallback_instructions=COALESCE($5,fallback_instructions) WHERE id=1 RETURNING momo_api_enabled,fallback_enabled,fallback_network,fallback_number,fallback_account_name,fallback_instructions`, [d.momo_api_enabled,d.fallback_enabled,d.fallback_number,d.fallback_account_name,d.fallback_instructions]);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/settings/pages', requireAdmin, async (req, res, next) => {
+  try {
+    const parsedPageSettings = z.record(z.string(), z.unknown()).safeParse(req.body);
+    if (!parsedPageSettings.success) return res.status(400).json({ error: 'Page settings must be an object' });
+    const parsedSocialLinks = socialLinksSchema.safeParse(parsedPageSettings.data);
+    if (!parsedSocialLinks.success) return res.status(400).json({ error: 'Social links must be valid HTTP or HTTPS URLs' });
+    const parsedTemplates = notificationTemplatesSchema.safeParse(parsedPageSettings.data);
+    if (!parsedTemplates.success) return res.status(400).json({ error: 'Notification templates contain invalid fields' });
+    const pageSettings = parsedPageSettings.data;
+    const { rows } = await pool.query<PageSettingsRecord>(
+      `UPDATE platform_settings SET page_settings=$1::jsonb WHERE id=1 RETURNING page_settings`,
+      [JSON.stringify(pageSettings)]
+    );
+    res.json(rows[0].page_settings);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/partners', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM partner_inquiries ORDER BY created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/partners/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const status = z.enum(['NEW','CONTACTED','CLOSED']).parse(req.body.status);
+    const { rows } = await pool.query(`UPDATE partner_inquiries SET status=$1 WHERE id=$2 RETURNING *`, [status,req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Inquiry not found' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/refunds', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT rr.*,r.full_name,r.email,r.ticket_code,r.amount_paid_ghs FROM refund_requests rr JOIN registrations r ON r.id=rr.registration_id ORDER BY rr.created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/refunds/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const status = z.enum(['NEW','APPROVED','REJECTED','COMPLETED']).parse(req.body.status);
+    const { rows } = await pool.query(`UPDATE refund_requests SET status=$1,resolved_at=CASE WHEN $1 IN ('APPROVED','REJECTED','COMPLETED') THEN NOW() ELSE resolved_at END WHERE id=$2 RETURNING *`, [status,req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Refund request not found' });
+    await pool.query(`UPDATE registrations SET refund_status=$1 WHERE id=(SELECT registration_id FROM refund_requests WHERE id=$2)`, [status,req.params.id]);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/roles', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM admin_roles ORDER BY created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/roles', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      email: z.string().trim().email().transform(value => value.toLowerCase()),
+      role: z.enum(['SUPER_ADMIN','PROGRAM_ADMIN','USHER','FINANCE'])
+    }).parse(req.body);
+    const { rows } = await pool.query(`INSERT INTO admin_roles (email,role) VALUES ($1,$2) ON CONFLICT (email) DO UPDATE SET role=EXCLUDED.role,active=true RETURNING *`, [data.email,data.role]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/audit', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/metadata', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      title: z.string().optional(), description: z.string().optional(), og_image: z.string().optional(),
+      privacy_policy: z.string().optional(), terms: z.string().optional(), cookie_consent: z.boolean().optional()
+    }).parse(req.body);
+    const { rows } = await pool.query(`UPDATE site_metadata SET title=COALESCE($1,title),description=COALESCE($2,description),og_image=COALESCE($3,og_image),privacy_policy=COALESCE($4,privacy_policy),terms=COALESCE($5,terms),cookie_consent=COALESCE($6,cookie_consent) WHERE id=1 RETURNING *`, [data.title,data.description,data.og_image,data.privacy_policy,data.terms,data.cookie_consent]);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/promo-codes', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT * FROM promo_codes ORDER BY created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/promo-codes', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({ code: z.string().trim().min(2), discount_percent: z.coerce.number().min(0).max(100).optional(), discount_amount: z.coerce.number().min(0).optional(), valid_until: z.string().nullable().optional(), active: z.boolean().optional() }).parse(req.body);
+    const { rows } = await pool.query(`INSERT INTO promo_codes (code,discount_percent,discount_amount,valid_until,active) VALUES (UPPER($1),$2,$3,$4,$5) RETURNING *`, [data.code,data.discount_percent || 0,data.discount_amount || 0,data.valid_until || null,data.active !== false]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/program-speakers', requireAdmin, async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT ps.program_id,ps.speaker_id,ps.topic,p.title AS program_title,s.name AS speaker_name
+      FROM program_speakers ps
+      JOIN programs p ON p.id=ps.program_id
+      JOIN speakers s ON s.id=ps.speaker_id
+      ORDER BY p.title,s.name`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/program-speakers', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      program_id: z.string().uuid(),
+      speaker_id: z.string().uuid(),
+      topic: z.string().trim().max(200).optional()
+    }).parse(req.body);
+    const { rows } = await pool.query(`
+      INSERT INTO program_speakers (program_id,speaker_id,topic) VALUES ($1,$2,$3)
+      ON CONFLICT (program_id,speaker_id) DO UPDATE SET topic=EXCLUDED.topic
+      RETURNING *`, [data.program_id,data.speaker_id,data.topic || null]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('speaker.assigned','program_speaker',$1)`, [JSON.stringify(data)]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/admin/program-speakers/:programId/:speakerId', requireAdmin, async (req, res, next) => {
+  try {
+    const programId = z.string().uuid().parse(req.params.programId);
+    const speakerId = z.string().uuid().parse(req.params.speakerId);
+    await pool.query('DELETE FROM program_speakers WHERE program_id=$1 AND speaker_id=$2', [programId,speakerId]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('speaker.unassigned','program_speaker',$1)`, [JSON.stringify({ program_id: programId, speaker_id: speakerId })]);
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
+  try {
+    const contentType = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
+    const allowed = new Set(['speakers','testimonials','itinerary_items','impact_stats','media_items','program_agenda','faqs','sponsors']);
+    if (!allowed.has(contentType)) return res.status(404).json({ error: 'Content type not found' });
+    const orderBy = contentType === 'speakers'
+      ? 'sort_order,name'
+      : contentType === 'program_agenda'
+        ? 'sort_order,time_label'
+        : 'sort_order,id';
+    const { rows } = await pool.query(`SELECT * FROM ${contentType} ORDER BY ${orderBy}`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
+  try {
+    const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
+    const d = req.body;
+    let query = '';
+    let values: unknown[] = [];
+    if (type === 'speakers') {
+      query = `INSERT INTO speakers (name,role,organization,bio,photo_url,published,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`;
+      values = [d.name,d.role,d.organization,d.bio,d.photo_url,d.published !== false,d.sort_order || 0];
+    } else if (type === 'testimonials') {
+      query = `INSERT INTO testimonials (quote,person_name,person_role,photo_url,published,sort_order) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+      values = [d.quote,d.person_name,d.person_role,d.photo_url,d.published!==false,d.sort_order||0];
+    } else if (type === 'itinerary_items') {
+      query = `INSERT INTO itinerary_items (date_label,title,venue,time_label,sort_order,published) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+      values = [d.date_label,d.title,d.venue,d.time_label,d.sort_order||0,d.published!==false];
+    } else if (type === 'impact_stats') {
+      query = `INSERT INTO impact_stats (value,label,sort_order,published) VALUES ($1,$2,$3,$4) RETURNING *`;
+      values = [d.value,d.label,d.sort_order||0,d.published!==false];
+    } else if (type === 'media_items') {
+      query = `INSERT INTO media_items (title,image_url,caption,category,sort_order,published) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+      values = [d.title,d.image_url,d.caption,d.category,d.sort_order||0,d.published!==false];
+    } else if (type === 'faqs') {
+      const data = z.object({
+        question: z.string().trim().min(1).max(500),
+        answer: z.string().trim().min(1).max(5000),
+        sort_order: z.coerce.number().int().min(0).default(0),
+        published: z.boolean().default(true)
+      }).parse(d);
+      query = `INSERT INTO faqs (question,answer,sort_order,published) VALUES ($1,$2,$3,$4) RETURNING *`;
+      values = [data.question,data.answer,data.sort_order,data.published];
+    } else if (type === 'sponsors') {
+      const data = z.object({
+        name: z.string().trim().min(1).max(160),
+        logo_url: imageUrlSchema,
+        website_url: z.string().trim().refine(value => !value || httpUrlSchema.safeParse(value).success).optional(),
+        tier: z.string().trim().max(120).optional(),
+        sort_order: z.coerce.number().int().min(0).default(0),
+        published: z.boolean().default(true)
+      }).parse(d);
+      query = `INSERT INTO sponsors (name,logo_url,website_url,tier,sort_order,published) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+      values = [data.name,data.logo_url,data.website_url || null,data.tier || null,data.sort_order,data.published];
+    } else if (type === 'program_agenda') {
+      const data = z.object({
+        program_id: z.string().uuid(),
+        time_label: z.string().trim().max(100).optional(),
+        title: z.string().trim().min(1).max(200),
+        description: z.string().trim().max(5000).optional(),
+        speaker_name: z.string().trim().max(160).optional(),
+        sort_order: z.coerce.number().int().min(0).default(0),
+        published: z.boolean().default(true)
+      }).parse(d);
+      query = `INSERT INTO program_agenda (program_id,time_label,title,description,speaker_name,sort_order,published) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`;
+      values = [data.program_id,data.time_label || null,data.title,data.description || null,data.speaker_name || null,data.sort_order,data.published];
+    } else {
+      return res.status(404).json({ error: 'Content type not found' });
+    }
+    const { rows } = await pool.query(query, values);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('content.created',$1,$2,$3)`, [type,rows[0].id,JSON.stringify(d)]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
+    const id = z.string().uuid().parse(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+    if (!Object.hasOwn(contentUpdateSchemas, type)) return res.status(404).json({ error: 'Content type not found' });
+    const schema = contentUpdateSchemas[type as keyof typeof contentUpdateSchemas];
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Content fields are invalid', details: parsed.error.issues });
+    const fields = Object.entries(parsed.data).filter(([, value]) => value !== undefined);
+    if (!fields.length) return res.status(400).json({ error: 'At least one field is required' });
+    const assignments = fields.map(([column], index) => `${column}=$${index + 1}`).join(',');
+    const values = fields.map(([, value]) => value);
+    const { rows } = await pool.query(
+      `UPDATE ${type} SET ${assignments} WHERE id=$${values.length + 1} RETURNING *`,
+      [...values,id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Content entry not found' });
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('content.updated',$1,$2,$3)`, [type,id,JSON.stringify(Object.fromEntries(fields))]);
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const contentType = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
+    const contentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const allowed = new Set(['speakers','testimonials','itinerary_items','impact_stats','media_items','program_agenda','faqs','sponsors']);
+    if (!allowed.has(contentType)) return res.status(404).json({ error: 'Content type not found' });
+    await pool.query(`DELETE FROM ${contentType} WHERE id=$1`, [contentId]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,entity_id) VALUES ('content.deleted',$1,$2)`, [contentType,contentId]);
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/uploads/presign', requireAdmin, async (req, res, next) => {
+  try {
+    const { fileName, contentType } = req.body;
+    if (!fileName) return res.status(400).json({ error: 'fileName is required' });
+    const key = `programs/${Date.now()}-${fileName.replace(/[^a-zA-Z0-9.-]/g,'-')}`;
+    res.json(await getUploadUrl(key, contentType || 'application/octet-stream'));
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/registrations', requireAdmin, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT r.*,p.title,p.slug FROM registrations r JOIN programs p ON p.id=r.program_id ORDER BY r.created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+  console.error(err);
+  if (err instanceof FormAnswerError) return res.status(400).json({ error: err.message });
+  if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0]?.message || 'Invalid request' });
+  res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
+};
+app.use(errorHandler);
+
+const port = process.env.PORT || 5000;
+if (!process.env.VERCEL) {
+  app.listen(port, () => console.log(`LEC API listening on http://localhost:${port}`));
+}
+
+export default app;

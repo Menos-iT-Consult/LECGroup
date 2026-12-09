@@ -1,1 +1,83 @@
-# LECGroup
+# Success Africa Summit & LEC Masterclasses
+
+A full-stack public event portal, paid/free registration system, admin dashboard, and gate pass scanner.
+
+## Stack
+
+- TypeScript, React 19, Vite, Tailwind CSS, Lucide, QRCode, html5-qrcode
+- Node.js, TypeScript, Express, PostgreSQL / Neon
+- MTN MoMo Collections, mNotify, Cloudflare R2
+
+## Local setup
+
+1. Install Node.js 20 or newer and PostgreSQL/Neon access.
+2. Copy `.env.example` to `.env` and fill database, authentication, MoMo, SMS, and R2 values.
+3. Install dependencies, check the TypeScript sources, and migrate/seed:
+
+   ```powershell
+   npm install
+   npm run typecheck
+   npm run db:migrate
+   npm run db:seed
+   ```
+
+4. Start both applications:
+
+   ```powershell
+   npm run dev
+   ```
+
+The portal runs at `http://localhost:5173`; the API runs at `http://localhost:5000`.
+The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API and database scripts during development; the production server is compiled to `server/dist` with `tsc`.
+
+## Independent pages
+
+- `/` — Public programs and registration portal
+- `/programs/` — Independent campus summit listing and registration
+- `/masterclasses/` — Independent masterclass listing and registration
+- `/partner/` — Sponsorship and partnership registration
+- `/program/?slug=...` — Independent program detail, agenda and waiting list
+- `/privacy/` — Privacy policy
+- `/terms/` — Terms of use
+- `/cookies/` — Cookie preferences
+- `/admin/` — KPI dashboard, attendees and waitlists, program management, configurable forms and page content, content publishing/order controls, launch readiness, payment settings, and opted-in SMS broadcasts
+- `/scanner/` — Admin-authenticated gate check-in scanner
+
+Set `ADMIN_EMAIL` and `ADMIN_DEFAULT_PASSWORD` before seeding. The seed script activates that email as a super admin. Active emails in **Admin Roles** can sign in with the shared admin password. If updating an existing deployment, set `ADMIN_EMAIL` and rerun `npm run db:seed`; an existing password is preserved. Change the default password after the initial setup. The scanner and `/api/admin/*` routes require the admin session cookie or bearer JWT.
+
+Use the admin dashboard's **Form Builder** to add questions to program registration and partner inquiries. Questions support short answers, paragraphs, email, number, date, single choice, multiple choice, dropdown, and checkbox answers. Required system fields (such as contact and payment details) remain part of the relevant form.
+
+Use **Page Content** to edit page copy, footer social links, and attendee message templates. Use **Speakers & Media** to manage speaker profiles and assignments, program agendas, FAQs, testimonials, impact statistics, gallery images, and sponsor logos, including public visibility and display order.
+
+The registration form has an optional event-updates consent checkbox. Admin SMS broadcasts and scheduled event reminders only target delegates who opted in. Delivery attempts are recorded in the SMS and email status panels. Programs need start/end dates for calendar links and scheduled reminders.
+
+## Gmail SMTP
+
+Enable 2-Step Verification on the Google account, then create an App Password for mail. Set `SMTP_USER` to the full Gmail address and `SMTP_PASSWORD` to that App Password (without spaces). Gmail SMTP uses `smtp.gmail.com` on port `465` with SSL; port `587` with `SMTP_SECURE=false` is also supported. SMTP takes precedence over Resend when `SMTP_USER` or `SMTP_PASSWORD` is set. Set `EMAIL_FROM` to the authenticated Gmail address or a sender alias configured in that Google account. For Vercel, add these values to Project Settings → Environment Variables and redeploy. The Launch readiness check confirms configuration presence but does not test SMTP connectivity.
+
+## MTN MoMo
+
+Set `MOMO_API_USER`, `MOMO_API_KEY`, `MOMO_SUBSCRIPTION_KEY`, `MOMO_TARGET_ENV`, and `MOMO_CALLBACK_URL`. The implementation requests an access token, creates an `X-Reference-Id`, and polls or processes webhook notifications. Replace sandbox currency/environment values with production credentials before launch. Manual fallback remains available for transfers to the configured official merchant number.
+
+## Cloudflare R2
+
+Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public object URL for banners and speaker portraits.
+
+## Deployment
+
+### Vercel
+
+- Import the repository as a Vercel project. The root `vercel.json` builds both workspaces, publishes `client/dist`, and exposes the Express API through the `api/[...path].ts` serverless function.
+- Set the environment variables from `.env.example` in Vercel Project Settings. `NODE_ENV=production` is managed by Vercel.
+- Set `CLIENT_URL` to the final Vercel domain or leave it unset for same-origin browser requests.
+- `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
+- Set a unique `CRON_SECRET` in Vercel to authorize the daily event reminder/follow-up job. Scheduled texts require an opted-in attendee, program start/end dates, and an active mNotify key.
+- Run migrations and seed data against the production database before the first release:
+
+  ```powershell
+  npm run db:migrate
+  npm run db:seed
+  ```
+- Update `MOMO_CALLBACK_URL` to `https://your-domain.vercel.app/api/momo/webhook` after deployment.
+- Use **Launch readiness** in the admin dashboard to review required configuration presence. It does not send provider test messages; test payment, email, SMS, and scheduled jobs with production test accounts before launch.
+- Cookie controls currently cover essential cookies only; no optional analytics tracking is enabled.
