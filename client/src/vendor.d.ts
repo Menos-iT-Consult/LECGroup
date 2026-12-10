@@ -29,6 +29,8 @@ declare module 'lucide-react' {
   export const CheckCircle2: LucideIcon;
   export const Copy: LucideIcon;
   export const Download: LucideIcon;
+  export const Eye: LucideIcon;
+  export const EyeOff: LucideIcon;
   export const GraduationCap: LucideIcon;
   export const Landmark: LucideIcon;
   export const LockKeyhole: LucideIcon;

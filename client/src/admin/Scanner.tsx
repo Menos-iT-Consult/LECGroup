@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { CheckCircle2, LockKeyhole, MonitorCheck, Search, Ticket, X } from 'lucide-react';
 import { Footer, Header } from '../components/SiteChrome';
+import { PasswordInput } from '../components/PasswordInput';
 import { api, errorMessage, isApiError } from '../lib/api';
 import type { Registration } from '../types';
 import { AdminAuthLayout, AdminLoadingScreen } from './AdminChrome';
@@ -92,7 +93,7 @@ export function Scanner() {
           </label>
           <label>
             <span>Password</span>
-            <input className="input" type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
+            <PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
           </label>
           <button disabled={loginBusy} className="btn btn-primary w-full">
             {loginBusy ? 'Signing in...' : 'Open check-in scanner'}

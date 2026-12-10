@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Footer, Header } from '../components/SiteChrome';
+import { PasswordInput } from '../components/PasswordInput';
 import { api, errorMessage, formatCustomAnswers } from '../lib/api';
 import type { DashboardStats, FormQuestion, FormQuestionType, PageSettings, PaymentSettings, Program, Registration, WaitingListEntry } from '../types';
 import { AdminAuthLayout, AdminLoadingScreen } from './AdminChrome';
@@ -113,7 +114,7 @@ export function AdminPortal() {
           </label>
           <label>
             <span>Password</span>
-            <input className="input" type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
+            <PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
           </label>
           <button disabled={loginBusy} className="btn btn-primary w-full">
             {loginBusy ? 'Signing in...' : 'Sign in to dashboard'}
@@ -930,9 +931,9 @@ function PasswordAdmin() {
     <form onSubmit={submit} className="card mt-5 grid max-w-xl gap-3 p-5">
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
       {done && <div className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">Password changed. Please sign in again.</div>}
-      <input className="input" name="current_password" type="password" placeholder="Current password" autoComplete="current-password" required />
-      <input className="input" name="new_password" type="password" placeholder="New password (12+ characters)" autoComplete="new-password" minLength={12} required />
-      <input className="input" name="confirm_password" type="password" placeholder="Confirm new password" autoComplete="new-password" minLength={12} required />
+      <PasswordInput className="input" name="current_password" placeholder="Current password" autoComplete="current-password" required />
+      <PasswordInput className="input" name="new_password" placeholder="New password (12+ characters)" autoComplete="new-password" minLength={12} required />
+      <PasswordInput className="input" name="confirm_password" placeholder="Confirm new password" autoComplete="new-password" minLength={12} required />
       <button disabled={busy} className="btn btn-primary">{busy ? 'Changing...' : 'Change Admin Password'}</button>
     </form>
   );
