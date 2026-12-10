@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import bcrypt from 'bcryptjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -29,7 +29,7 @@ const speakers: [string, string, string][] = [
   ['Michael Owusu', 'Innovation and Career Advisor', 'Africa Futures Lab']
 ];
 for (const s of speakers) {
-  await pool.query(`INSERT INTO speakers (name,role,organization) SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM speakers WHERE name=$1)`, s);
+  await pool.query(`INSERT INTO speakers (name,role,organization) SELECT $1::varchar,$2::varchar,$3::varchar WHERE NOT EXISTS (SELECT 1 FROM speakers WHERE name=$1::varchar)`, s);
 }
 
 const hash = await bcrypt.hash(process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@2027', 12);

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import 'dotenv/config';
+import '../env.js';
 import { pool } from './pool.js';
 
 const schemaPath = process.cwd().endsWith('server')
