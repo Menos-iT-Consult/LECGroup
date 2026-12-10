@@ -44,12 +44,12 @@ export function Header({ admin = false }: { admin?: boolean }) {
   return (
     <header className="site-header text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3">
-        <a href="/" className="flex items-center gap-3">
-          <div className="brand-mark">SA</div>
-          <div>
-            <div className="display-font text-lg leading-none">SUCCESS AFRICA</div>
-            <div className="mt-1 text-[10px] font-bold tracking-[.18em] text-white/70">SUMMIT &amp; LEC MASTERCLASSES</div>
-          </div>
+        <a href="/" aria-label="Success Africa Summit home" className="flex items-center">
+          <img
+            src="/images/success-africa-logo.svg"
+            alt="Success Africa Summit and LEC Masterclasses"
+            className="h-12 w-auto rounded bg-white px-2 py-1"
+          />
         </a>
         <button aria-label="Toggle navigation" className="grid h-10 w-10 place-items-center rounded-full border border-white/20 md:hidden" onClick={() => setOpen(!open)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
         <nav className={`${open ? 'flex' : 'hidden'} absolute left-0 top-[72px] z-40 w-full flex-col gap-5 px-5 py-5 md:static md:flex md:w-auto md:flex-row md:items-center md:p-0`}>
@@ -84,12 +84,12 @@ export function Footer() {
     <footer className="bg-[#0b2a20] text-white">
       <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 md:grid-cols-[1.4fr_.6fr_.6fr]">
         <div>
-          <div className="flex items-center gap-3">
-            <div className="brand-mark">SA</div>
-            <div>
-              <div className="display-font text-lg leading-none">SUCCESS AFRICA</div>
-              <div className="mt-1 text-[10px] font-bold tracking-[.18em] text-white/60">SUMMIT &amp; LEC MASTERCLASSES</div>
-            </div>
+          <div>
+            <img
+              src="/images/success-africa-logo.svg"
+              alt="Success Africa Summit and LEC Masterclasses"
+              className="h-12 w-auto rounded bg-white px-2 py-1"
+            />
           </div>
           <p className="mt-5 max-w-md text-sm leading-7 text-white/65">
             Inspiring greatness through mentorship, conferences and practical coaching across Africa.
