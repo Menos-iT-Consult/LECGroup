@@ -90,6 +90,7 @@ h1, h2, h3, .display-font {
 }
 .site-header .header-link { transition: color .18s; }
 .site-header .header-link:hover { color: var(--gold); }
+.site-header .nav-link-active { color: var(--gold); }
 .brand-mark {
   width: 48px;
   height: 48px;

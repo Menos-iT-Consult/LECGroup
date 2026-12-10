@@ -41,6 +41,9 @@ function SocialIcon({ platform }: { platform: SocialPlatformKey }) {
 
 export function Header({ admin = false }: { admin?: boolean }) {
   const [open, setOpen] = useState<boolean>(false);
+  const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const isProgramsPage = currentPath === '/programs' || currentPath === '/program';
+  const navClass = (active: boolean) => `${active ? 'nav-link-active' : 'header-link'} text-sm font-bold`;
   return (
     <header className="site-header text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3">
@@ -54,10 +57,10 @@ export function Header({ admin = false }: { admin?: boolean }) {
         <button aria-label="Toggle navigation" className="grid h-10 w-10 place-items-center rounded-full border border-white/20 md:hidden" onClick={() => setOpen(!open)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
         <nav className={`${open ? 'flex' : 'hidden'} absolute left-0 top-[72px] z-40 w-full flex-col gap-5 px-5 py-5 md:static md:flex md:w-auto md:flex-row md:items-center md:p-0`}>
           {!admin && <>
-            <a href="/" className="header-link text-sm font-bold">Home</a>
-            <a href="/programs/" className="header-link text-sm font-bold">Programs</a>
-            <a href="/masterclasses/" className="header-link text-sm font-bold">Masterclasses</a>
-            <a href="/partner/" className="header-link text-sm font-bold">Partner With Us</a>
+            <a href="/" className={navClass(currentPath === '/')} aria-current={currentPath === '/' ? 'page' : undefined}>Home</a>
+            <a href="/programs/" className={navClass(isProgramsPage)} aria-current={isProgramsPage ? 'page' : undefined}>Programs</a>
+            <a href="/masterclasses/" className={navClass(currentPath === '/masterclasses')} aria-current={currentPath === '/masterclasses' ? 'page' : undefined}>Masterclasses</a>
+            <a href="/partner/" className={navClass(currentPath === '/partner')} aria-current={currentPath === '/partner' ? 'page' : undefined}>Partner With Us</a>
           </>}
           {admin && (
             <button onClick={async () => { await api('/api/admin/logout', { method: 'POST' }).catch(console.error); window.location.href = '/'; }} className="btn border border-[#f2c94c] px-4 py-2 text-[#f2c94c]">

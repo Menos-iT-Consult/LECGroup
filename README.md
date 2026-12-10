@@ -67,11 +67,12 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
 
 ### Vercel
 
-- Import the repository as a Vercel project. The root `vercel.json` builds both workspaces, publishes `client/dist`, and exposes the Express API through the `api/[...path].ts` serverless function.
+- Import the repository root as a Vercel project. `vercel.json` defines two services: the Vite client (`client`) and Express API (`server`). Requests under `/api/*` go to the server; all other paths go to the client. The existing public API paths stay unchanged.
 - Set the environment variables from `.env.example` in Vercel Project Settings. `NODE_ENV=production` is managed by Vercel.
 - Set `CLIENT_URL` to the final Vercel domain or leave it unset for same-origin browser requests.
 - `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
 - Set a unique `CRON_SECRET` in Vercel to authorize the daily event reminder/follow-up job. Scheduled texts require an opted-in attendee, program start/end dates, and an active mNotify key.
+- Run `vercel dev` from the repository root to test both services and their routing locally.
 - Run migrations and seed data against the production database before the first release:
 
   ```powershell
