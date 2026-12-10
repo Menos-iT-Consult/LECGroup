@@ -1,5 +1,8 @@
 import { config } from 'dotenv';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.env') });
+const envPath = process.cwd().endsWith('server')
+  ? path.resolve(process.cwd(), '../.env')
+  : path.resolve(process.cwd(), '.env');
+
+config({ path: envPath });
