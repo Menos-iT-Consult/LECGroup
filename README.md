@@ -68,6 +68,7 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
 ### Vercel
 
 - Import the repository root as a Vercel project. `vercel.json` defines two services: the Vite client (`client`) and Express API (`server`). Requests under `/api/*` go to the server; all other paths go to the client. The existing public API paths stay unchanged.
+- The client keeps matching Linux x64 optional native packages for Rollup, Tailwind CSS and Lightning CSS in its dependency manifest. Keep these versions aligned with their parent packages when upgrading; this avoids npm's platform-specific optional-dependency lockfile issue on Vercel.
 - Set the environment variables from `.env.example` in Vercel Project Settings. `NODE_ENV=production` is managed by Vercel.
 - Set `CLIENT_URL` to the final Vercel domain or leave it unset for same-origin browser requests.
 - `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
