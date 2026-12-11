@@ -112,6 +112,27 @@ CREATE TABLE IF NOT EXISTS partner_inquiries (
 ALTER TABLE partner_inquiries
   ADD COLUMN IF NOT EXISTS custom_answers JSONB NOT NULL DEFAULT '{}';
 
+CREATE TABLE IF NOT EXISTS volunteer_applications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  program_id UUID NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  full_name VARCHAR NOT NULL,
+  email VARCHAR NOT NULL,
+  phone VARCHAR NOT NULL,
+  preferred_role VARCHAR NOT NULL,
+  availability TEXT NOT NULL,
+  experience TEXT NOT NULL DEFAULT '',
+  motivation TEXT NOT NULL,
+  status VARCHAR NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','REVIEWING','APPROVED','DECLINED')),
+  admin_notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (program_id, email)
+);
+
+ALTER TABLE volunteer_applications DROP CONSTRAINT IF EXISTS volunteer_applications_status_check;
+UPDATE volunteer_applications SET status='APPROVED' WHERE status='ACCEPTED';
+ALTER TABLE volunteer_applications ADD CONSTRAINT volunteer_applications_status_check
+  CHECK (status IN ('NEW','REVIEWING','APPROVED','DECLINED'));
+
 CREATE TABLE IF NOT EXISTS form_definitions (
   form_key VARCHAR PRIMARY KEY CHECK (form_key IN ('registration','partner')),
   fields JSONB NOT NULL DEFAULT '[]',
@@ -228,9 +249,17 @@ CREATE TABLE IF NOT EXISTS admin_roles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email VARCHAR UNIQUE NOT NULL,
   role VARCHAR NOT NULL CHECK (role IN ('SUPER_ADMIN','PROGRAM_ADMIN','USHER','FINANCE')),
+  password_hash TEXT,
+  invitation_token_hash TEXT,
+  invitation_expires_at TIMESTAMPTZ,
   active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE admin_roles
+  ADD COLUMN IF NOT EXISTS password_hash TEXT,
+  ADD COLUMN IF NOT EXISTS invitation_token_hash TEXT,
+  ADD COLUMN IF NOT EXISTS invitation_expires_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

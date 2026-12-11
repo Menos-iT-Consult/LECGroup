@@ -9,7 +9,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { pool } from './db/pool.js';
-import { requireAdmin } from './middleware/auth.js';
+import { requireAdmin, requireRoles } from './middleware/auth.js';
 import { requestToPay, getRequestToPayStatus } from './services/momo.js';
 import { sendSMS } from './services/sms.js';
 import { getUploadUrl } from './services/r2.js';
@@ -93,6 +93,26 @@ async function sendTrackedEmail(to: string, subject: string, body: string): Prom
     [to,subject,body,status,errorMessage]
   );
   return status;
+}
+
+async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE', name = 'Administrator'): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const { rows } = await pool.query<{ email: string }>(
+    `UPDATE admin_roles
+     SET password_hash=NULL,invitation_token_hash=$1,invitation_expires_at=NOW()+INTERVAL '48 hours'
+     WHERE LOWER(email)=LOWER($2) AND role=$3 AND active=true
+     RETURNING email`,
+    [tokenHash,email,role]
+  );
+  if (!rows.length) throw new Error('Admin account not found');
+  const baseUrl = (process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '');
+  const setupUrl = `${baseUrl}/admin/?set-password=${encodeURIComponent(token)}`;
+  return sendTrackedEmail(
+    email,
+    `Create your Success Africa ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} password`,
+    `Hello ${name},\n\nYour ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} account has been approved. Create your own password using this secure link:\n\n${setupUrl}\n\nThis link expires in 48 hours. If you did not expect this invitation, you can ignore this email.`
+  );
 }
 
 const formQuestionSchema = z.object({
@@ -247,7 +267,7 @@ app.get('/api/forms/:formKey', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/forms/:formKey', requireAdmin, async (req, res, next) => {
+app.put('/api/admin/forms/:formKey', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const key = z.enum(['registration','partner']).parse(req.params.formKey);
     const fields = z.array(formQuestionSchema).max(30).parse(req.body.fields);
@@ -345,6 +365,52 @@ app.get('/api/programs/:slug/agenda', async (req, res, next) => {
       pool.query(`SELECT s.* FROM speakers s JOIN program_speakers ps ON ps.speaker_id=s.id WHERE ps.program_id=$1 AND s.published=true ORDER BY s.sort_order,s.name`, [program.rows[0].id])
     ]);
     res.json({ agenda: agenda.rows, speakers: speakers.rows });
+  } catch (error) { next(error); }
+});
+
+const volunteerApplicationSchema = z.object({
+  program_id: z.string().uuid(),
+  full_name: z.string().trim().min(2).max(160),
+  email: z.email().transform(value => value.trim().toLowerCase()),
+  phone: z.string().trim().min(9).max(40),
+  preferred_role: z.string().trim().min(2).max(120),
+  availability: z.string().trim().min(2).max(1000),
+  experience: z.string().trim().max(3000).optional().default(''),
+  motivation: z.string().trim().min(10).max(3000)
+});
+
+app.post('/api/volunteer-applications', async (req, res, next) => {
+  try {
+    const data = volunteerApplicationSchema.parse(req.body);
+    const program = await pool.query<{ id: string; title: string }>(
+      `SELECT id,title FROM programs WHERE id=$1 AND status <> 'DRAFT'`,
+      [data.program_id]
+    );
+    if (!program.rows.length) return res.status(404).json({ error: 'Program not found' });
+
+    const inserted = await pool.query<{ id: string }>(
+      `INSERT INTO volunteer_applications
+       (program_id,full_name,email,phone,preferred_role,availability,experience,motivation)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (program_id,email) DO NOTHING
+       RETURNING id`,
+      [data.program_id,data.full_name,data.email,data.phone,data.preferred_role,data.availability,data.experience,data.motivation]
+    );
+    if (!inserted.rows.length) {
+      return res.status(409).json({ error: 'You have already applied to volunteer for this program.' });
+    }
+
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details)
+       VALUES ('volunteer.application_submitted','volunteer_application',$1,$2)`,
+      [inserted.rows[0].id,JSON.stringify({ program_id: data.program_id, email: data.email })]
+    );
+    await sendTrackedEmail(
+      data.email,
+      `Volunteer application received · ${program.rows[0].title}`,
+      `Hello ${data.full_name},\n\nWe have received your application to volunteer for ${program.rows[0].title}. Our team will review it and email you with an update.\n\nThank you for supporting Success Africa Summit.`
+    );
+    res.status(201).json({ ok: true });
   } catch (error) { next(error); }
 });
 
@@ -562,14 +628,18 @@ app.post('/api/admin/login', async (req, res, next) => {
       return res.status(429).json({ error: 'Too many login attempts. Try again later.' });
     }
     const [{ rows: roleRows }, { rows: settingsRows }] = await Promise.all([
-      pool.query<{ role: string }>('SELECT role FROM admin_roles WHERE LOWER(email)=LOWER($1) AND active=true', [email]),
+      pool.query<{ role: string; password_hash: string | null }>('SELECT role,password_hash FROM admin_roles WHERE LOWER(email)=LOWER($1) AND active=true', [email]),
       pool.query<AdminPasswordRecord>('SELECT admin_password_hash FROM platform_settings WHERE id=1')
     ]);
-    let hash = settingsRows[0]?.admin_password_hash;
-    if (!hash) {
-      hash = await bcrypt.hash(process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@2027', 12);
-      await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [hash]);
+    let sharedHash = settingsRows[0]?.admin_password_hash;
+    if (!sharedHash) {
+      sharedHash = await bcrypt.hash(process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@2027', 12);
+      await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [sharedHash]);
     }
+    const role = roleRows[0];
+    const hash = role && role.role !== 'SUPER_ADMIN'
+      ? role.password_hash
+      : role?.password_hash || sharedHash;
     if (!roleRows.length || !hash || !(await bcrypt.compare(password, hash))) {
       const count = (attempt?.count || 0) + 1;
       adminLoginAttempts.set(clientKey, {
@@ -591,13 +661,44 @@ app.post('/api/admin/login', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/session', requireAdmin, async (_req, res) => {
-  res.json({ authenticated: true });
+app.get('/api/admin/session', requireAdmin, async (req, res) => {
+  const payload = req.admin as jwt.JwtPayload;
+  res.json({ authenticated: true, role: payload.role || null });
 });
 
 app.post('/api/admin/logout', async (_req, res) => {
   res.clearCookie('adminToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
   res.json({ ok: true });
+});
+
+app.post('/api/admin/set-password', async (req, res, next) => {
+  try {
+    const data = z.object({
+      token: z.string().trim().min(32),
+      password: z.string().min(12, 'Password must be at least 12 characters')
+    }).parse(req.body);
+    const tokenHash = crypto.createHash('sha256').update(data.token).digest('hex');
+    const { rows } = await pool.query<{ email: string }>(
+      `SELECT email FROM admin_roles
+       WHERE role!='SUPER_ADMIN' AND active=true AND invitation_token_hash=$1
+         AND invitation_expires_at > NOW()`,
+      [tokenHash]
+    );
+    if (!rows.length) return res.status(400).json({ error: 'This password invitation is invalid or has expired.' });
+    const hash = await bcrypt.hash(data.password, 12);
+    await pool.query(
+      `UPDATE admin_roles
+       SET password_hash=$1,invitation_token_hash=NULL,invitation_expires_at=NULL
+       WHERE LOWER(email)=LOWER($2)`,
+      [hash,rows[0].email]
+    );
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,details)
+       VALUES ('admin.password_created','auth',$1)`,
+      [JSON.stringify({ email: rows[0].email })]
+    );
+    res.json({ ok: true });
+  } catch (error) { next(error); }
 });
 
 app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
@@ -606,13 +707,23 @@ app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
       current_password: z.string().min(1),
       new_password: z.string().min(12, 'New password must be at least 12 characters')
     }).parse(req.body);
-    const { rows } = await pool.query<AdminPasswordRecord>('SELECT admin_password_hash FROM platform_settings WHERE id=1');
-    const hash = rows[0]?.admin_password_hash;
+    const adminPayload = req.admin as import('jsonwebtoken').JwtPayload;
+    const email = typeof adminPayload.email === 'string' ? adminPayload.email : '';
+    const [{ rows: roleRows }, { rows: settingsRows }] = await Promise.all([
+      pool.query<{ role: string; password_hash: string | null }>('SELECT role,password_hash FROM admin_roles WHERE LOWER(email)=LOWER($1) AND active=true', [email]),
+      pool.query<AdminPasswordRecord>('SELECT admin_password_hash FROM platform_settings WHERE id=1')
+    ]);
+    const role = roleRows[0];
+    const hash = role && role.role !== 'SUPER_ADMIN' ? role.password_hash : role?.password_hash || settingsRows[0]?.admin_password_hash;
     if (!hash || !(await bcrypt.compare(data.current_password, hash))) {
       return res.status(400).json({ error: 'Current password is incorrect' });
     }
     const nextHash = await bcrypt.hash(data.new_password, 12);
-    await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [nextHash]);
+    if (role?.role !== 'SUPER_ADMIN') {
+      await pool.query('UPDATE admin_roles SET password_hash=$1 WHERE LOWER(email)=LOWER($2)', [nextHash,email]);
+    } else {
+      await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [nextHash]);
+    }
     await pool.query(`INSERT INTO audit_logs (action,entity_type) VALUES ('admin.password_changed','auth')`);
     res.clearCookie('adminToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
     res.json({ ok: true });
@@ -640,10 +751,94 @@ app.get('/api/admin/dashboard', requireAdmin, async (_, res, next) => {
       programs: programs.rows.map(row => ({ ...row, paid_revenue: Number(row.paid_revenue) })),
       daily: daily.rows
     });
+
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/readiness', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/inbox', requireAdmin, async (req, res, next) => {
+  try {
+    const role = String((req.admin as jwt.JwtPayload).role || '');
+    const [payments, volunteers, refunds, partners, waiting] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int count FROM registrations WHERE payment_status='PENDING_VERIFY'`),
+      pool.query(`SELECT COUNT(*)::int count FROM volunteer_applications WHERE status IN ('NEW','REVIEWING')`),
+      pool.query(`SELECT COUNT(*)::int count FROM refund_requests WHERE status='NEW'`),
+      pool.query(`SELECT COUNT(*)::int count FROM partner_inquiries WHERE status='NEW'`),
+      pool.query(`SELECT COUNT(*)::int count FROM waiting_list`)
+    ]);
+    const items = await pool.query(`
+      SELECT 'payment' AS type,id,full_name AS title,'Payment verification required' AS detail,created_at
+      FROM registrations WHERE payment_status='PENDING_VERIFY'
+      UNION ALL
+      SELECT 'volunteer',id,full_name,'Volunteer application awaiting review',created_at
+      FROM volunteer_applications WHERE status IN ('NEW','REVIEWING')
+      UNION ALL
+      SELECT 'refund',id,reason,'Refund request awaiting review',created_at
+      FROM refund_requests WHERE status='NEW'
+      UNION ALL
+      SELECT 'partner',id,organization_name,'Partner inquiry awaiting review',created_at
+      FROM partner_inquiries WHERE status='NEW'
+      ORDER BY created_at DESC LIMIT 100`);
+    const allowedTypes = role === 'USHER'
+      ? []
+      : role === 'FINANCE'
+        ? ['payment','refund']
+        : role === 'PROGRAM_ADMIN'
+          ? ['payment','volunteer','partner']
+          : ['payment','volunteer','refund','partner'];
+    const filteredItems = items.rows.filter(item => allowedTypes.includes(item.type));
+    const counts = {
+        payments: payments.rows[0].count,
+        volunteers: volunteers.rows[0].count,
+        refunds: refunds.rows[0].count,
+        partners: partners.rows[0].count,
+        waiting: waiting.rows[0].count
+      };
+    if (role === 'USHER') {
+      counts.payments = 0;
+      counts.volunteers = 0;
+      counts.refunds = 0;
+      counts.partners = 0;
+      counts.waiting = 0;
+    } else if (role === 'FINANCE') {
+      counts.volunteers = 0;
+      counts.partners = 0;
+      counts.waiting = 0;
+    } else if (role === 'PROGRAM_ADMIN') {
+      counts.refunds = 0;
+    }
+    res.json({
+      counts,
+      items: filteredItems
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/reports', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE','PROGRAM_ADMIN'), async (_, res, next) => {
+  try {
+    const [registrations, revenue, volunteers, partners, refunds, programs] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int count FROM registrations`),
+      pool.query(`SELECT COALESCE(SUM(amount_paid_ghs),0)::numeric amount FROM registrations WHERE payment_status='PAID'`),
+      pool.query(`SELECT COUNT(*)::int count FROM volunteer_applications`),
+      pool.query(`SELECT COUNT(*)::int count FROM partner_inquiries`),
+      pool.query(`SELECT COUNT(*)::int count FROM refund_requests`),
+      pool.query(`
+        SELECT p.title,COUNT(r.id)::int registrations,
+          COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)::numeric revenue
+        FROM programs p LEFT JOIN registrations r ON r.program_id=p.id
+        GROUP BY p.id,p.title ORDER BY p.created_at DESC`)
+    ]);
+    res.json({
+      registrations: registrations.rows[0].count,
+      revenue: Number(revenue.rows[0].amount),
+      volunteers: volunteers.rows[0].count,
+      partners: partners.rows[0].count,
+      refunds: refunds.rows[0].count,
+      programs: programs.rows
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/readiness', requireAdmin, requireRoles('SUPER_ADMIN'), async (_, res, next) => {
   try {
     const [ { rows: settingsRows }] = await Promise.all([
       pool.query<{ momo_api_enabled: boolean; fallback_enabled: boolean }>(
@@ -667,7 +862,7 @@ app.get('/api/admin/readiness', requireAdmin, async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/waiting-list', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/waiting-list', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`
       SELECT w.id,w.program_id,w.full_name,w.email,w.phone,w.created_at,p.title
@@ -677,7 +872,7 @@ app.get('/api/admin/waiting-list', requireAdmin, async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.delete('/api/admin/waiting-list/:id', requireAdmin, async (req, res, next) => {
+app.delete('/api/admin/waiting-list/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const id = z.string().uuid().parse(req.params.id);
     const { rowCount } = await pool.query('DELETE FROM waiting_list WHERE id=$1', [id]);
@@ -687,7 +882,117 @@ app.delete('/api/admin/waiting-list/:id', requireAdmin, async (req, res, next) =
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/waiting-list/export', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/volunteer-applications', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT v.*,p.title AS program_title
+      FROM volunteer_applications v
+      JOIN programs p ON p.id=v.program_id
+      ORDER BY v.created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/volunteer-applications/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const data = z.object({
+      status: z.enum(['NEW','REVIEWING','APPROVED','DECLINED']),
+      admin_notes: z.string().trim().max(5000).optional().default('')
+    }).parse(req.body);
+    const { rows: previousRows } = await pool.query<{
+      status: string;
+      email: string;
+      phone: string;
+      full_name: string;
+      program_title: string;
+    }>(
+      `SELECT v.status,v.email,v.phone,v.full_name,p.title AS program_title
+       FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
+       WHERE v.id=$1`,
+      [id]
+    );
+    if (!previousRows.length) return res.status(404).json({ error: 'Volunteer application not found' });
+
+    const { rows } = await pool.query(
+      `UPDATE volunteer_applications SET status=$1,admin_notes=$2 WHERE id=$3 RETURNING *`,
+      [data.status,data.admin_notes,id]
+    );
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details)
+       VALUES ('volunteer.application_updated','volunteer_application',$1,$2)`,
+      [id,JSON.stringify({ status: data.status })]
+    );
+
+    let invitationStatus: 'SENT' | 'SKIPPED' | 'FAILED' | null = null;
+    if (previousRows[0].status !== data.status && data.status === 'APPROVED') {
+      await pool.query(
+        `INSERT INTO admin_roles (email,role,active)
+         VALUES ($1,'USHER',true)
+         ON CONFLICT (email) DO UPDATE SET role='USHER',active=true`,
+        [previousRows[0].email]
+      );
+      invitationStatus = await inviteAdmin(previousRows[0].email, 'USHER', previousRows[0].full_name);
+      await sendTrackedSms(
+        previousRows[0].phone,
+        `Your volunteer application for ${previousRows[0].program_title} has been approved. Check your email for your usher account setup link.`,
+        'volunteer_approved'
+      );
+    } else if (previousRows[0].status !== data.status && data.status === 'DECLINED') {
+      await sendTrackedEmail(
+        previousRows[0].email,
+        `Volunteer application update · ${previousRows[0].program_title}`,
+        `Hello ${previousRows[0].full_name},\n\nThank you for applying to volunteer for ${previousRows[0].program_title}. We are unable to offer you a volunteer position for this program at this time.\n\nWe appreciate your interest in Success Africa Summit.`
+      );
+      await sendTrackedSms(
+        previousRows[0].phone,
+        `Thank you for applying to volunteer for ${previousRows[0].program_title}. We are unable to offer you a position at this time.`,
+        'volunteer_declined'
+      );
+    }
+
+    res.json({ ...rows[0], invitation_status: invitationStatus });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/volunteer-applications/bulk', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const data = z.object({
+      ids: z.array(z.string().uuid()).min(1).max(100),
+      status: z.enum(['APPROVED','DECLINED'])
+    }).parse(req.body);
+    const { rows } = await pool.query<{
+      id: string; status: string; email: string; phone: string; full_name: string; program_title: string;
+    }>(`
+      SELECT v.id,v.status,v.email,v.phone,v.full_name,p.title AS program_title
+      FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
+      WHERE v.id=ANY($1::uuid[])`, [data.ids]);
+    for (const application of rows) {
+      if (application.status === data.status) continue;
+      await pool.query(`UPDATE volunteer_applications SET status=$1 WHERE id=$2`, [data.status,application.id]);
+      await pool.query(
+        `INSERT INTO audit_logs (action,entity_type,entity_id,details)
+         VALUES ('volunteer.application_updated','volunteer_application',$1,$2)`,
+        [application.id,JSON.stringify({ status: data.status, bulk: true })]
+      );
+      if (data.status === 'APPROVED') {
+        await pool.query(
+          `INSERT INTO admin_roles (email,role,active) VALUES ($1,'USHER',true)
+           ON CONFLICT (email) DO UPDATE SET role='USHER',active=true`,
+          [application.email]
+        );
+        await inviteAdmin(application.email, 'USHER', application.full_name);
+        await sendTrackedSms(application.phone, `Your volunteer application for ${application.program_title} has been approved. Check your email for your usher account setup link.`, 'volunteer_approved');
+      } else {
+        await sendTrackedEmail(application.email, `Volunteer application update · ${application.program_title}`, `Hello ${application.full_name},\n\nThank you for applying to volunteer for ${application.program_title}. We are unable to offer you a volunteer position at this time.`);
+        await sendTrackedSms(application.phone, `Thank you for applying to volunteer for ${application.program_title}. We are unable to offer you a position at this time.`, 'volunteer_declined');
+      }
+    }
+    res.json({ updated: rows.length });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/waiting-list/export', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`
       SELECT w.full_name,w.email,w.phone,p.title AS program,w.created_at
@@ -702,7 +1007,24 @@ app.get('/api/admin/waiting-list/export', requireAdmin, async (_, res, next) => 
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/programs', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/volunteer-applications/export', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT v.full_name,v.email,v.phone,v.preferred_role,v.availability,v.experience,v.motivation,v.status,v.created_at,p.title AS program
+      FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
+      ORDER BY v.created_at DESC`);
+    const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"','""')}"`;
+    res.type('text/csv');
+    res.attachment('success-africa-volunteers.csv');
+    res.write('Name,Email,Phone,Program,Role,Availability,Experience,Motivation,Status,Applied\n');
+    for (const row of rows) {
+      res.write([row.full_name,row.email,row.phone,row.program,row.preferred_role,row.availability,row.experience,row.motivation,row.status,row.created_at].map(escape).join(',') + '\n');
+    }
+    res.end();
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const s = z.object({
       title:z.string().min(2), slug:z.string().min(2), type:z.enum(['SUMMIT','MASTERCLASS']),
@@ -724,7 +1046,14 @@ app.post('/api/admin/programs', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/programs/:id', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
+  try {
+    const { rows } = await pool.query<ProgramRecord>('SELECT * FROM programs ORDER BY created_at DESC');
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const d = req.body;
     const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date) WHERE id=$16 RETURNING *`,
@@ -734,7 +1063,39 @@ app.put('/api/admin/programs/:id', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/programs/:id/duplicate', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await pool.query<ProgramRecord>(`
+      INSERT INTO programs
+        (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,status)
+      SELECT title || ' (Copy)',slug || '-copy',type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,'DRAFT'
+      FROM programs WHERE id=$1
+      RETURNING *`, [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Program not found' });
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const registrations = await pool.query('SELECT 1 FROM registrations WHERE program_id=$1 LIMIT 1', [id]);
+    if (registrations.rows.length) {
+      return res.status(409).json({ error: 'This program has registrations. Archive it instead of deleting it.' });
+    }
+    const { rowCount } = await pool.query('DELETE FROM programs WHERE id=$1', [id]);
+    if (!rowCount) return res.status(404).json({ error: 'Program not found' });
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id)
+       VALUES ('program.deleted','program',$1)`,
+      [id]
+    );
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
     const { rows } = await pool.query<RegistrationRecord & { title: string; date_display: string | null; venue: string | null }>(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=GREATEST(0,(SELECT price_ghs FROM programs WHERE id=registrations.program_id)-COALESCE(discount_amount_ghs,0)) WHERE id=$1 AND payment_status='PENDING_VERIFY' RETURNING registrations.*,(SELECT title FROM programs WHERE id=registrations.program_id) AS title,(SELECT date_display FROM programs WHERE id=registrations.program_id) AS date_display,(SELECT venue FROM programs WHERE id=registrations.program_id) AS venue`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Pending verification not found' });
@@ -750,7 +1111,7 @@ app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, async (r
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/checkin', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/checkin', requireAdmin, requireRoles('SUPER_ADMIN','USHER'), async (req, res, next) => {
   try {
     const { ticket_code, phone } = req.body;
     if (!ticket_code && !phone) return res.status(400).json({ error: 'Ticket code or phone is required' });
@@ -764,7 +1125,7 @@ app.post('/api/admin/checkin', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/sms/broadcast', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/sms/broadcast', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
       program_id: z.string().uuid(),
@@ -790,13 +1151,54 @@ app.post('/api/admin/sms/broadcast', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/notifications/logs', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/notifications/logs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN','FINANCE'), async (_, res, next) => {
   try {
     const [emails, sms] = await Promise.all([
       pool.query(`SELECT id,recipient,subject,status,error,created_at FROM email_logs ORDER BY created_at DESC LIMIT 100`),
       pool.query(`SELECT id,recipient,purpose,status,error,created_at FROM sms_logs ORDER BY created_at DESC LIMIT 100`)
     ]);
     res.json({ emails: emails.rows, sms: sms.rows });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/notifications/retry', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN','FINANCE'), async (req, res, next) => {
+  try {
+    const data = z.object({
+      channel: z.enum(['email','sms']),
+      id: z.string().uuid()
+    }).parse(req.body);
+    if (data.channel === 'email') {
+      const { rows } = await pool.query<{ recipient: string; subject: string; body: string | null }>(
+        'SELECT recipient,subject,body FROM email_logs WHERE id=$1',
+        [data.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Email log not found' });
+      try {
+        await sendEmail(rows[0].recipient, rows[0].subject, rows[0].body || '');
+        await pool.query(`UPDATE email_logs SET status='SENT',error=NULL WHERE id=$1`, [data.id]);
+        res.json({ ok: true, status: 'SENT' });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'Email delivery failed';
+        await pool.query(`UPDATE email_logs SET status='FAILED',error=$1 WHERE id=$2`, [message,data.id]);
+        return res.status(502).json({ error: message });
+      }
+    } else {
+      const { rows } = await pool.query<{ recipient: string; message: string }>(
+        'SELECT recipient,message FROM sms_logs WHERE id=$1',
+        [data.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'SMS log not found' });
+      try {
+        const result = await sendSMS(rows[0].recipient, rows[0].message);
+        const status = typeof result === 'object' ? 'SKIPPED' : 'SENT';
+        await pool.query(`UPDATE sms_logs SET status=$1,error=NULL WHERE id=$2`, [status,data.id]);
+        res.json({ ok: true, status });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : 'SMS delivery failed';
+        await pool.query(`UPDATE sms_logs SET status='FAILED',error=$1 WHERE id=$2`, [message,data.id]);
+        return res.status(502).json({ error: message });
+      }
+    }
   } catch (error) { next(error); }
 });
 
@@ -865,7 +1267,7 @@ app.get('/api/cron/event-reminders', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/registrations/export', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const conditions = [];
     const params = [];
@@ -882,7 +1284,7 @@ app.get('/api/admin/registrations/export', requireAdmin, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/settings/payment', requireAdmin, async (req, res, next) => {
+app.put('/api/admin/settings/payment', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
     const d = req.body;
     const { rows } = await pool.query(`UPDATE platform_settings SET momo_api_enabled=COALESCE($1,momo_api_enabled),fallback_enabled=COALESCE($2,fallback_enabled),fallback_number=COALESCE($3,fallback_number),fallback_account_name=COALESCE($4,fallback_account_name),fallback_instructions=COALESCE($5,fallback_instructions) WHERE id=1 RETURNING momo_api_enabled,fallback_enabled,fallback_network,fallback_number,fallback_account_name,fallback_instructions`, [d.momo_api_enabled,d.fallback_enabled,d.fallback_number,d.fallback_account_name,d.fallback_instructions]);
@@ -890,7 +1292,7 @@ app.put('/api/admin/settings/payment', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/settings/pages', requireAdmin, async (req, res, next) => {
+app.put('/api/admin/settings/pages', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const parsedPageSettings = z.record(z.string(), z.unknown()).safeParse(req.body);
     if (!parsedPageSettings.success) return res.status(400).json({ error: 'Page settings must be an object' });
@@ -907,14 +1309,14 @@ app.put('/api/admin/settings/pages', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/partners', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/partners', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM partner_inquiries ORDER BY created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
 });
 
-app.patch('/api/admin/partners/:id', requireAdmin, async (req, res, next) => {
+app.patch('/api/admin/partners/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const status = z.enum(['NEW','CONTACTED','CLOSED']).parse(req.body.status);
     const { rows } = await pool.query(`UPDATE partner_inquiries SET status=$1 WHERE id=$2 RETURNING *`, [status,req.params.id]);
@@ -923,14 +1325,14 @@ app.patch('/api/admin/partners/:id', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/refunds', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/refunds', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT rr.*,r.full_name,r.email,r.ticket_code,r.amount_paid_ghs FROM refund_requests rr JOIN registrations r ON r.id=rr.registration_id ORDER BY rr.created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
 });
 
-app.patch('/api/admin/refunds/:id', requireAdmin, async (req, res, next) => {
+app.patch('/api/admin/refunds/:id', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
     const status = z.enum(['NEW','APPROVED','REJECTED','COMPLETED']).parse(req.body.status);
     const { rows } = await pool.query(`UPDATE refund_requests SET status=$1,resolved_at=CASE WHEN $1 IN ('APPROVED','REJECTED','COMPLETED') THEN NOW() ELSE resolved_at END WHERE id=$2 RETURNING *`, [status,req.params.id]);
@@ -940,32 +1342,67 @@ app.patch('/api/admin/refunds/:id', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/roles', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/roles', requireAdmin, requireRoles('SUPER_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM admin_roles ORDER BY created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/roles', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/roles', requireAdmin, requireRoles('SUPER_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
       email: z.string().trim().email().transform(value => value.toLowerCase()),
       role: z.enum(['SUPER_ADMIN','PROGRAM_ADMIN','USHER','FINANCE'])
     }).parse(req.body);
     const { rows } = await pool.query(`INSERT INTO admin_roles (email,role) VALUES ($1,$2) ON CONFLICT (email) DO UPDATE SET role=EXCLUDED.role,active=true RETURNING *`, [data.email,data.role]);
-    res.status(201).json(rows[0]);
+    let emailStatus: 'SENT' | 'SKIPPED' | 'FAILED' | null = null;
+    if (data.role !== 'SUPER_ADMIN') {
+      emailStatus = await inviteAdmin(data.email, data.role);
+    }
+    res.status(201).json({ ...rows[0], email_status: emailStatus });
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/audit', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/audit', requireAdmin, requireRoles('SUPER_ADMIN'), async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500`);
+    const query = z.object({
+      action: z.string().trim().max(100).optional(),
+      entity_type: z.string().trim().max(100).optional(),
+      from: z.string().datetime().optional(),
+      to: z.string().datetime().optional(),
+      limit: z.coerce.number().int().min(1).max(500).optional().default(100),
+      offset: z.coerce.number().int().min(0).optional().default(0)
+    }).parse(req.query);
+    const clauses: string[] = [];
+    const values: unknown[] = [];
+    if (query.action) {
+      values.push(query.action);
+      clauses.push(`action ILIKE '%' || $${values.length} || '%'`);
+    }
+    if (query.entity_type) {
+      values.push(query.entity_type);
+      clauses.push(`entity_type=$${values.length}`);
+    }
+    if (query.from) {
+      values.push(query.from);
+      clauses.push(`created_at >= $${values.length}`);
+    }
+    if (query.to) {
+      values.push(query.to);
+      clauses.push(`created_at <= $${values.length}`);
+    }
+    values.push(query.limit, query.offset);
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const { rows } = await pool.query(
+      `SELECT * FROM audit_logs ${where} ORDER BY created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
     res.json(rows);
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/metadata', requireAdmin, async (req, res, next) => {
+app.put('/api/admin/metadata', requireAdmin, requireRoles('SUPER_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
       title: z.string().optional(), description: z.string().optional(), og_image: z.string().optional(),
@@ -976,14 +1413,14 @@ app.put('/api/admin/metadata', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/promo-codes', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/promo-codes', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT * FROM promo_codes ORDER BY created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/promo-codes', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/promo-codes', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
     const data = z.object({ code: z.string().trim().min(2), discount_percent: z.coerce.number().min(0).max(100).optional(), discount_amount: z.coerce.number().min(0).optional(), valid_until: z.string().nullable().optional(), active: z.boolean().optional() }).parse(req.body);
     const { rows } = await pool.query(`INSERT INTO promo_codes (code,discount_percent,discount_amount,valid_until,active) VALUES (UPPER($1),$2,$3,$4,$5) RETURNING *`, [data.code,data.discount_percent || 0,data.discount_amount || 0,data.valid_until || null,data.active !== false]);
@@ -991,7 +1428,7 @@ app.post('/api/admin/promo-codes', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/program-speakers', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/program-speakers', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`
       SELECT ps.program_id,ps.speaker_id,ps.topic,p.title AS program_title,s.name AS speaker_name
@@ -1003,7 +1440,7 @@ app.get('/api/admin/program-speakers', requireAdmin, async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/program-speakers', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/program-speakers', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
       program_id: z.string().uuid(),
@@ -1019,7 +1456,7 @@ app.post('/api/admin/program-speakers', requireAdmin, async (req, res, next) => 
   } catch (error) { next(error); }
 });
 
-app.delete('/api/admin/program-speakers/:programId/:speakerId', requireAdmin, async (req, res, next) => {
+app.delete('/api/admin/program-speakers/:programId/:speakerId', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const programId = z.string().uuid().parse(req.params.programId);
     const speakerId = z.string().uuid().parse(req.params.speakerId);
@@ -1029,7 +1466,7 @@ app.delete('/api/admin/program-speakers/:programId/:speakerId', requireAdmin, as
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/content/:type', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const contentType = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const allowed = new Set(['speakers','testimonials','itinerary_items','impact_stats','media_items','program_agenda','faqs','sponsors']);
@@ -1044,7 +1481,7 @@ app.get('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/content/:type', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const d = req.body;
@@ -1106,7 +1543,7 @@ app.post('/api/admin/content/:type', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.put('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) => {
+app.put('/api/admin/content/:type/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const type = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const id = z.string().uuid().parse(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
@@ -1128,7 +1565,7 @@ app.put('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) => 
   } catch (error) { next(error); }
 });
 
-app.delete('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) => {
+app.delete('/api/admin/content/:type/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const contentType = Array.isArray(req.params.type) ? req.params.type[0] : req.params.type;
     const contentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -1140,16 +1577,18 @@ app.delete('/api/admin/content/:type/:id', requireAdmin, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/uploads/presign', requireAdmin, async (req, res, next) => {
+app.post('/api/admin/uploads/presign', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
-    const { fileName, contentType } = req.body;
-    if (!fileName) return res.status(400).json({ error: 'fileName is required' });
-    const key = `programs/${Date.now()}-${fileName.replace(/[^a-zA-Z0-9.-]/g,'-')}`;
-    res.json(await getUploadUrl(key, contentType || 'application/octet-stream'));
+    const data = z.object({
+      fileName: z.string().trim().min(1).max(255),
+      contentType: z.string().regex(/^image\/(jpeg|png|webp|gif|svg\+xml)$/)
+    }).parse(req.body);
+    const key = `images/${Date.now()}-${data.fileName.replace(/[^a-zA-Z0-9.-]/g,'-')}`;
+    res.json(await getUploadUrl(key, data.contentType));
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/registrations', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/registrations', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT r.*,p.title,p.slug FROM registrations r JOIN programs p ON p.id=r.program_id ORDER BY r.created_at DESC`);
     res.json(rows);

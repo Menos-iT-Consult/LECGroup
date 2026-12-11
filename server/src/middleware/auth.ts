@@ -14,3 +14,14 @@ export const requireAdmin: RequestHandler = (req, res, next) => {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 };
+
+export const requireRoles = (...roles: string[]): RequestHandler => (req, res, next) => {
+  const payload = req.admin;
+  const role = typeof payload === 'object' && payload && 'role' in payload
+    ? String(payload.role)
+    : '';
+  if (!role || !roles.includes(role)) {
+    return res.status(403).json({ error: 'Your role does not have access to this action' });
+  }
+  next();
+};

@@ -175,6 +175,24 @@ export interface WaitingListEntry {
   created_at: string;
 }
 
+export type VolunteerApplicationStatus = 'NEW' | 'REVIEWING' | 'APPROVED' | 'DECLINED';
+
+export interface VolunteerApplication {
+  id: string;
+  program_id: string;
+  program_title: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  preferred_role: string;
+  availability: string;
+  experience: string;
+  motivation: string;
+  status: VolunteerApplicationStatus;
+  admin_notes: string | null;
+  created_at: string;
+}
+
 export interface ApiErrorBody {
   error?: string;
   registration?: Registration;

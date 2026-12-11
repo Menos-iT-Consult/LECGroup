@@ -32,6 +32,7 @@ declare module 'lucide-react' {
   export const Eye: LucideIcon;
   export const EyeOff: LucideIcon;
   export const GraduationCap: LucideIcon;
+  export const ImagePlus: LucideIcon;
   export const Landmark: LucideIcon;
   export const LockKeyhole: LucideIcon;
   export const LogOut: LucideIcon;
@@ -43,6 +44,7 @@ declare module 'lucide-react' {
   export const Send: LucideIcon;
   export const Settings: LucideIcon;
   export const Ticket: LucideIcon;
+  export const UploadCloud: LucideIcon;
   export const UserCheck: LucideIcon;
   export const Users: LucideIcon;
   export const X: LucideIcon;

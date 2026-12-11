@@ -75,7 +75,7 @@ export function PolicyPage({ terms = false }: { terms?: boolean }) {
         <article className="card mt-8 whitespace-pre-wrap p-6 leading-8 text-slate-700">
           {terms
             ? (metadata.terms || 'By using this website and registering for Success Africa programs, you agree to provide accurate information and follow event rules. Program terms, refunds and cancellation policies may vary by event.')
-            : (metadata.privacy_policy || 'Success Africa collects the information you submit for registration, partnership, payment verification and event communication. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the event team.')}
+            : (metadata.privacy_policy || 'Success Africa collects the information you submit for registration, volunteer applications, partnerships, payment verification and event communication. Volunteer application details are used to review applications and coordinate program staffing. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the event team.')}
         </article>
       </main>
       <Footer />

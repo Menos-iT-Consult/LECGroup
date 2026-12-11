@@ -1,55 +1,44 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  CheckCircle2, GraduationCap, Landmark, LockKeyhole, MessageSquareText,
-  MonitorCheck, Search, Send, Settings, Ticket, UserCheck, Users, X
+  CheckCircle2, LockKeyhole, Search, Send, X
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { ImagePicker } from '../components/ImagePicker';
 import { Footer, Header } from '../components/SiteChrome';
 import { PasswordInput } from '../components/PasswordInput';
 import { api, errorMessage, formatCustomAnswers } from '../lib/api';
-import type { DashboardStats, FormQuestion, FormQuestionType, PageSettings, PaymentSettings, Program, Registration, WaitingListEntry } from '../types';
+import type { DashboardStats, FormQuestion, FormQuestionType, PageSettings, PaymentSettings, Program, Registration, VolunteerApplication, WaitingListEntry } from '../types';
 import { AdminAuthLayout, AdminLoadingScreen } from './AdminChrome';
-
-const adminTabs = [
-  { id: 'attendees', label: 'Attendees', detail: 'Registrations & verification', Icon: Users },
-  { id: 'waitlist', label: 'Waitlist', detail: 'Waiting list entries', Icon: Users },
-  { id: 'readiness', label: 'Launch readiness', detail: 'Deployment and service checks', Icon: Settings },
-  { id: 'programs', label: 'Programs', detail: 'Programs & masterclasses', Icon: GraduationCap },
-  { id: 'pages', label: 'Pages', detail: 'Page content & calls to action', Icon: MonitorCheck },
-  { id: 'content', label: 'Speakers & media', detail: 'Site content and media', Icon: MonitorCheck },
-  { id: 'partners', label: 'Partner inquiries', detail: 'Sponsorship requests', Icon: Landmark },
-  { id: 'forms', label: 'Form builder', detail: 'Registration questions', Icon: MessageSquareText },
-  { id: 'refunds', label: 'Refund requests', detail: 'Review refund requests', Icon: Ticket },
-  { id: 'promo', label: 'Promo codes', detail: 'Manage discounts', Icon: Ticket },
-  { id: 'roles', label: 'Admin roles', detail: 'Manage team access', Icon: Users },
-  { id: 'audit', label: 'Audit log', detail: 'Recent admin activity', Icon: Settings },
-  { id: 'metadata', label: 'SEO & policies', detail: 'Search and legal content', Icon: MonitorCheck },
-  { id: 'settings', label: 'MoMo settings', detail: 'Payment configuration', Icon: Settings },
-  { id: 'password', label: 'Change password', detail: 'Update account password', Icon: LockKeyhole },
-  { id: 'sms', label: 'SMS broadcast', detail: 'Message delegates', Icon: MessageSquareText }
-] as const;
-
-type AdminTab = typeof adminTabs[number]['id'];
+import { AdminNavigation, adminTabs, type AdminRole, type AdminTab } from './AdminNavigation';
+import { AdminOverview } from './AdminOverview';
+import { AdminInbox } from './AdminInbox';
+import { AdminNotifications } from './AdminNotifications';
+import { AdminReports } from './AdminReports';
 
 export function AdminPortal() {
+  const setPasswordToken = new URLSearchParams(window.location.search).get('set-password');
   const [authenticated, setAuthenticated] = useState<boolean>(false);
+  const [role, setRole] = useState<AdminRole>('SUPER_ADMIN');
   const [checkingSession, setCheckingSession] = useState<boolean>(true);
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [loginBusy, setLoginBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
-  const [tab, setTab] = useState<AdminTab>('attendees');
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [settings, setSettings] = useState<PaymentSettings>({});
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
   const [search, setSearch] = useState<string>('');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    api<{ authenticated: boolean }>('/api/admin/session')
-      .then(() => setAuthenticated(true))
+    api<{ authenticated: boolean; role: AdminRole }>('/api/admin/session')
+      .then(result => {
+        setRole(result.role);
+        setAuthenticated(true);
+      })
       .catch(() => setAuthenticated(false))
       .finally(() => setCheckingSession(false));
   }, []);
@@ -87,10 +76,28 @@ export function AdminPortal() {
   useEffect(() => {
     if (!authenticated) return;
     refresh();
-    api<Program[]>('/api/programs').then(setPrograms).catch(console.error);
+    const programPath = role === 'SUPER_ADMIN' || role === 'PROGRAM_ADMIN'
+      ? '/api/admin/programs'
+      : '/api/programs';
+    api<Program[]>(programPath).then(setPrograms).catch(console.error);
     api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(console.error);
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
-  }, [authenticated]);
+  }, [authenticated, role]);
+
+  useEffect(() => setPage(1), [search]);
+
+  useEffect(() => {
+    const navigate = (event: Event) => {
+      const target = (event as CustomEvent<AdminTab>).detail;
+      if (adminTabs.some(tabItem => tabItem.id === target)) setTab(target);
+    };
+    window.addEventListener('admin-navigate', navigate);
+    return () => window.removeEventListener('admin-navigate', navigate);
+  }, []);
+
+  if (setPasswordToken) {
+    return <SetPasswordForm token={setPasswordToken} />;
+  }
 
   if (checkingSession) {
     return <AdminLoadingScreen message="Checking administrator access..." />;
@@ -128,85 +135,16 @@ export function AdminPortal() {
     refresh();
   };
   const filtered = registrations.filter(registration => `${registration.full_name} ${registration.phone} ${registration.ticket_code} ${registration.title}`.toLowerCase().includes(search.toLowerCase()));
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pagedRegistrations = filtered.slice((page - 1) * pageSize, page * pageSize);
   const activeTab = adminTabs.find(item => item.id === tab) ?? adminTabs[0];
-  const dashboardCards: { Icon: LucideIcon; label: string; value: string | number; tone: string }[] = [
-    { Icon: Users, label: 'Total registered', value: stats ? stats.total : '—', tone: 'forest' },
-    { Icon: Landmark, label: 'Paid revenue', value: stats ? `GHS ${Number(stats.revenue).toLocaleString()}` : '—', tone: 'gold' },
-    { Icon: Ticket, label: 'Pending verification', value: stats ? stats.pending : '—', tone: 'orange' },
-    { Icon: UserCheck, label: 'Checked in', value: stats ? stats.checked_in : '—', tone: 'blue' }
-  ];
   return (
     <div className="admin-dashboard">
       <Header admin />
       <main className="admin-dashboard-main">
-        <header className="admin-dashboard-heading">
-          <div>
-            <p className="admin-overline">SUCCESS AFRICA · OPERATIONS</p>
-            <h1>Admin dashboard</h1>
-            <p className="admin-dashboard-subtitle">A clear view of your event activity and tools.</p>
-          </div>
-          <div className="admin-session-badge"><span /> Session active</div>
-        </header>
-        <div className="admin-metrics">
-          {dashboardCards.map(({ Icon, label, value, tone }) => (
-            <div key={label} className="admin-metric-card">
-              <span className={`admin-metric-icon ${tone}`}><Icon size={19} /></span>
-              <div><p>{label}</p><strong>{value}</strong></div>
-            </div>
-          ))}
-        </div>
-        {stats && (
-          <div className="mt-5 grid gap-5 xl:grid-cols-2">
-            <section className="card p-5">
-              <h2 className="text-lg font-black text-emerald-950">Registrations · last 14 days</h2>
-              {stats.daily?.length ? (
-                <div className="mt-5 grid gap-2">
-                  {stats.daily.map(day => {
-                    const maxCount = Math.max(1, ...stats.daily!.map(item => item.count));
-                    const width = day.count ? Math.max(4, day.count / maxCount * 100) : 0;
-                    return <div key={day.date} className="grid grid-cols-[4.5rem_1fr_2rem] items-center gap-3 text-xs">
-                      <span className="text-slate-500">{new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-700" style={{ width: `${width}%` }} /></div>
-                      <span className="text-right font-bold text-slate-700">{day.count}</span>
-                    </div>;
-                  })}
-                </div>
-              ) : <p className="mt-3 text-sm text-slate-500">Registration activity will appear here.</p>}
-            </section>
-            <section className="card p-5">
-              <h2 className="text-lg font-black text-emerald-950">Program capacity</h2>
-              <div className="mt-4 grid gap-4">
-                {(stats.programs || []).map(program => {
-                  const fill = program.capacity ? Math.min(100, program.total / program.capacity * 100) : 0;
-                  return <div key={program.title}>
-                    <div className="flex justify-between gap-3 text-sm"><b className="truncate">{program.title}</b><span className="shrink-0 text-slate-500">{program.total}/{program.capacity}</span></div>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-500" style={{ width: `${fill}%` }} /></div>
-                    <div className="mt-1 text-xs text-slate-500">GHS {Number(program.paid_revenue).toLocaleString()} paid · {program.checked_in} checked in</div>
-                  </div>;
-                })}
-                {!stats.programs?.length && <p className="text-sm text-slate-500">Create a program to see its capacity.</p>}
-              </div>
-            </section>
-          </div>
-        )}
         <div className="admin-workspace">
-          <aside className="admin-sidebar">
-            <p className="admin-sidebar-label">WORKSPACE</p>
-            <nav aria-label="Admin sections">
-              {adminTabs.map(({ id, label, Icon }) => (
-                <button
-                  type="button"
-                  key={id}
-                  onClick={() => setTab(id)}
-                  aria-current={tab === id ? 'page' : undefined}
-                  className={`admin-nav-item ${tab === id ? 'active' : ''}`}
-                >
-                  <Icon size={17} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </nav>
-          </aside>
+          <AdminNavigation tab={tab} role={role} onChange={setTab} />
           <section className="admin-content">
             <div className="admin-content-heading">
               <div>
@@ -215,6 +153,8 @@ export function AdminPortal() {
               </div>
               {tab === 'attendees' && <span className="admin-result-count">{filtered.length} delegates</span>}
             </div>
+        {tab === 'overview' && <AdminOverview stats={stats} />}
+        {tab === 'inbox' && <AdminInbox />}
         {tab === 'attendees' && (
           <div className="mt-5 card overflow-hidden">
             <div className="flex flex-col justify-between gap-3 border-b p-4 md:flex-row">
@@ -224,7 +164,7 @@ export function AdminPortal() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Delegate</th><th>Program</th><th>Ticket</th><th>Payment</th><th>Check-in</th><th /></tr></thead>
-                <tbody>{filtered.map(registration => (
+                <tbody>{pagedRegistrations.map(registration => (
                   <tr key={registration.id} className="border-t">
                     <td className="p-4"><b>{registration.full_name}</b><div className="text-xs text-slate-500">{registration.phone}</div>{registration.communications_opt_in && <div className="mt-1 text-xs font-bold text-emerald-700">Updates opted in</div>}{formatCustomAnswers(registration.custom_answers) && <div className="mt-1 max-w-xs text-xs text-slate-500">{formatCustomAnswers(registration.custom_answers)}</div>}</td>
                     <td>{registration.title}</td><td className="font-mono font-bold">{registration.ticket_code}</td>
@@ -235,11 +175,19 @@ export function AdminPortal() {
                 ))}</tbody>
               </table>
             </div>
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between gap-3 border-t p-4 text-sm">
+                <button type="button" className="btn btn-outline py-2" disabled={page === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>Previous</button>
+                <span>Page {page} of {pageCount}</span>
+                <button type="button" className="btn btn-outline py-2" disabled={page === pageCount} onClick={() => setPage(value => Math.min(pageCount, value + 1))}>Next</button>
+              </div>
+            )}
           </div>
         )}
         {tab === 'waitlist' && <WaitlistAdmin />}
+        {tab === 'volunteers' && <VolunteerApplicationsAdmin />}
         {tab === 'readiness' && <ReadinessAdmin />}
-        {tab === 'programs' && <ProgramAdmin programs={programs} refresh={() => api<Program[]>('/api/programs').then(setPrograms)} />}
+        {tab === 'programs' && <ProgramAdmin programs={programs} refresh={() => api<Program[]>('/api/admin/programs').then(setPrograms)} />}
         {tab === 'pages' && <PageSettingsAdmin settings={pageSettings} refresh={() => api<PageSettings>('/api/settings/pages').then(setPageSettings)} />}
         {tab === 'content' && <ContentAdmin programs={programs} />}
         {tab === 'partners' && <PartnerAdmin />}
@@ -252,11 +200,68 @@ export function AdminPortal() {
         {tab === 'settings' && <SettingsAdmin settings={settings} refresh={() => api<PaymentSettings>('/api/settings/payment').then(setSettings)} />}
         {tab === 'password' && <PasswordAdmin />}
         {tab === 'sms' && <SmsAdmin programs={programs} />}
+        {tab === 'notifications' && <AdminNotifications />}
+        {tab === 'reports' && <AdminReports />}
           </section>
         </div>
       </main>
       <Footer />
     </div>
+  );
+}
+
+function SetPasswordForm({ token }: { token: string }) {
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError('');
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/api/admin/set-password', {
+        method: 'POST',
+        body: JSON.stringify({ token, password })
+      });
+      setDone(true);
+    } catch (submitError: unknown) {
+      setError(errorMessage(submitError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AdminAuthLayout
+      eyebrow="TEAM ACCOUNT"
+      headline="Set your secure password."
+      description="Use the invitation link from your email to create your own password."
+      formTitle="Create your password"
+      formDescription="Choose a password with at least 12 characters."
+      icon={LockKeyhole}
+    >
+      {done ? (
+        <div className="admin-form-success" role="status">
+          <b>Password created.</b>
+          <p>You can now sign in with your email and new password.</p>
+          <a className="btn btn-primary mt-4 w-full" href="/admin/">Go to admin login</a>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="admin-auth-form">
+          {error && <div className="admin-form-error" role="alert">{error}</div>}
+          <label><span>New password</span><PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" minLength={12} required /></label>
+          <label><span>Confirm password</span><PasswordInput className="input" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={12} required /></label>
+          <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Creating password...' : 'Create password'}</button>
+        </form>
+      )}
+    </AdminAuthLayout>
   );
 }
 
@@ -360,54 +365,96 @@ function FormBuilderAdmin() {
 
 function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () => void }) {
   const [open, setOpen] = useState<boolean>(false);
+  const [editing, setEditing] = useState<Program | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const programData = (form: FormData) => ({
+    title: String(form.get('title') ?? ''),
+    slug: String(form.get('slug') ?? ''),
+    type: form.get('type') === 'MASTERCLASS' ? 'MASTERCLASS' : 'SUMMIT',
+    category: String(form.get('category') ?? ''),
+    venue: String(form.get('venue') ?? ''),
+    city: String(form.get('city') ?? ''),
+    date_display: String(form.get('date_display') ?? ''),
+    start_date: form.get('start_date') ? new Date(String(form.get('start_date'))).toISOString() : null,
+    end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
+    capacity: Number(form.get('capacity')),
+    price_ghs: Number(form.get('price_ghs') || 0),
+    status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
+    is_paid: form.get('is_paid') === 'on',
+    description: String(form.get('description') ?? ''),
+    banner_url: String(form.get('banner_url') ?? ''),
+    highlights: String(form.get('highlights') ?? '').split('\n').filter(Boolean)
+  });
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const data = {
-      title: String(form.get('title') ?? ''),
-      slug: String(form.get('slug') ?? ''),
-      type: form.get('type') === 'MASTERCLASS' ? 'MASTERCLASS' : 'SUMMIT',
-      category: String(form.get('category') ?? ''),
-      venue: String(form.get('venue') ?? ''),
-      city: String(form.get('city') ?? ''),
-      date_display: String(form.get('date_display') ?? ''),
-      start_date: form.get('start_date') ? new Date(String(form.get('start_date'))).toISOString() : null,
-      end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
-      capacity: Number(form.get('capacity')),
-      price_ghs: Number(form.get('price_ghs') || 0),
-      status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
-      is_paid: form.get('is_paid') === 'on',
-      description: String(form.get('description') ?? ''),
-      banner_url: String(form.get('banner_url') ?? ''),
-      highlights: String(form.get('highlights') ?? '').split('\n').filter(Boolean)
-    };
-    await api<Program>('/api/admin/programs', { method: 'POST', body: JSON.stringify(data) });
-    setOpen(false);
-    refresh();
+    setBusy(true);
+    setError('');
+    try {
+      await api<Program>(editing ? `/api/admin/programs/${editing.id}` : '/api/admin/programs', {
+        method: editing ? 'PUT' : 'POST',
+        body: JSON.stringify(programData(form))
+      });
+      setOpen(false);
+      setEditing(null);
+      refresh();
+    } catch (submitError: unknown) {
+      setError(errorMessage(submitError));
+    } finally {
+      setBusy(false);
+    }
   };
+  const remove = async (program: Program) => {
+    if (!window.confirm(`Delete "${program.title}"? Registrations and related program data will also be removed.`)) return;
+    setError('');
+    try {
+      await api(`/api/admin/programs/${program.id}`, { method: 'DELETE' });
+      refresh();
+    } catch (deleteError: unknown) {
+      setError(errorMessage(deleteError));
+    }
+  };
+  const duplicate = async (program: Program) => {
+    setError('');
+    try {
+      await api(`/api/admin/programs/${program.id}/duplicate`, { method: 'POST' });
+      refresh();
+    } catch (duplicateError: unknown) {
+      setError(errorMessage(duplicateError));
+    }
+  };
+  const visiblePrograms = programs.filter(program =>
+    `${program.title} ${program.venue || ''} ${program.city || ''}`.toLowerCase().includes(search.toLowerCase())
+  );
   return (
     <div className="mt-5">
-      <button onClick={() => setOpen(!open)} className="btn btn-primary">{open ? 'Close Form' : 'Publish New Program'}</button>
+      <button onClick={() => { setEditing(null); setOpen(!open); setError(''); }} className="btn btn-primary">{open && !editing ? 'Close Form' : 'Publish New Program'}</button>
+      <input className="input mt-4" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search programs" />
+      {error && <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
       {open && (
         <form onSubmit={submit} className="card mt-4 grid gap-3 p-5 md:grid-cols-2">
-          <input className="input" name="title" placeholder="Program title" required />
-          <input className="input" name="slug" placeholder="url-slug" required />
-          <select className="input" name="type"><option>SUMMIT</option><option>MASTERCLASS</option></select>
-          <input className="input" name="category" placeholder="Category" />
-          <input className="input" name="venue" placeholder="Venue" /><input className="input" name="city" placeholder="City" />
-          <input className="input" name="date_display" placeholder="Date display (e.g. 12 August 2027)" /><input className="input" name="capacity" type="number" placeholder="Capacity" required />
-          <label className="grid gap-1 text-sm font-bold">Start date &amp; time<input className="input" name="start_date" type="datetime-local" /></label>
-          <label className="grid gap-1 text-sm font-bold">End date &amp; time<input className="input" name="end_date" type="datetime-local" /></label>
-          <input className="input" name="price_ghs" type="number" step=".01" placeholder="Price GHS" />
-          <input className="input md:col-span-2" name="banner_url" placeholder="Program banner image URL" />
-          <select className="input" name="status"><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
-          <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid"/> Paid program</label>
-          <textarea className="input md:col-span-2" name="description" placeholder="Description" />
-          <textarea className="input md:col-span-2" name="highlights" placeholder="Highlights, one per line" />
-          <button className="btn btn-primary md:col-span-2">Publish Program</button>
+          <input className="input" name="title" defaultValue={editing?.title} placeholder="Program title" required />
+          <input className="input" name="slug" defaultValue={editing?.slug} placeholder="url-slug" required />
+          <select className="input" name="type" defaultValue={editing?.type}><option>SUMMIT</option><option>MASTERCLASS</option></select>
+          <input className="input" name="category" defaultValue={editing?.category || ''} placeholder="Category" />
+          <input className="input" name="venue" defaultValue={editing?.venue || ''} placeholder="Venue" /><input className="input" name="city" defaultValue={editing?.city || ''} placeholder="City" />
+          <input className="input" name="date_display" defaultValue={editing?.date_display || ''} placeholder="Date display (e.g. 12 August 2027)" /><input className="input" name="capacity" type="number" defaultValue={editing?.capacity} placeholder="Capacity" required />
+          <label className="grid gap-1 text-sm font-bold">Start date &amp; time<input className="input" name="start_date" type="datetime-local" defaultValue={editing?.start_date?.slice(0,16)} /></label>
+          <label className="grid gap-1 text-sm font-bold">End date &amp; time<input className="input" name="end_date" type="datetime-local" defaultValue={editing?.end_date?.slice(0,16)} /></label>
+          <input className="input" name="price_ghs" type="number" step=".01" defaultValue={editing?.price_ghs} placeholder="Price GHS" />
+          <div className="md:col-span-2"><ImagePicker name="banner_url" label="Program banner" defaultValue={editing?.banner_url || ''} required /></div>
+          <select className="input" name="status" defaultValue={editing?.status}><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
+          <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program</label>
+          <textarea className="input md:col-span-2" name="description" defaultValue={editing?.description || ''} placeholder="Description" />
+          <textarea className="input md:col-span-2" name="highlights" defaultValue={(editing as Program & { highlights?: string[] })?.highlights?.join('\n') || ''} placeholder="Highlights, one per line" />
+          <button className="btn btn-primary md:col-span-2" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save Changes' : 'Publish Program'}</button>
         </form>
       )}
-      <div className="mt-5 grid gap-3">{programs.map(program => <div key={program.id} className="card flex items-center justify-between p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div></div><span className="badge bg-emerald-100 text-emerald-700">{program.type}</span></div>)}</div>
+      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{program.type}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
     </div>
   );
 }
@@ -638,6 +685,193 @@ function WaitlistAdmin() {
   );
 }
 
+function VolunteerApplicationsAdmin() {
+  const [rows, setRows] = useState<VolunteerApplication[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<VolunteerApplication | null>(null);
+  const [filter, setFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [volunteerPage, setVolunteerPage] = useState(1);
+
+  const refresh = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setRows(await api<VolunteerApplication[]>('/api/admin/volunteer-applications'));
+    } catch (loadError: unknown) {
+      setError(errorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => setVolunteerPage(1), [filter, search]);
+
+  const update = async (application: VolunteerApplication, status: 'APPROVED' | 'DECLINED') => {
+    setSavingId(application.id);
+    setError('');
+    setNotice('');
+    try {
+      await api(`/api/admin/volunteer-applications/${application.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status,
+          admin_notes: application.admin_notes || ''
+        })
+      });
+      setNotice(status === 'APPROVED'
+        ? `Application approved. Email and SMS sent to ${application.full_name}.`
+        : `Application declined. Email and SMS sent to ${application.full_name}.`);
+      await refresh();
+    } catch (updateError: unknown) {
+      setError(errorMessage(updateError));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const bulkUpdate = async (status: 'APPROVED' | 'DECLINED') => {
+    if (!selectedIds.length) return;
+    setSavingId('bulk');
+    setError('');
+    setNotice('');
+    try {
+      await api('/api/admin/volunteer-applications/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedIds, status })
+      });
+      setNotice(`${selectedIds.length} application${selectedIds.length === 1 ? '' : 's'} updated.`);
+      setSelectedIds([]);
+      await refresh();
+    } catch (bulkError: unknown) {
+      setError(errorMessage(bulkError));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveNotes = async (event: FormEvent<HTMLFormElement>, application: VolunteerApplication) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setSavingId(application.id);
+    setError('');
+    try {
+      await api(`/api/admin/volunteer-applications/${application.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: application.status,
+          admin_notes: String(form.get('admin_notes') || '')
+        })
+      });
+      setNotice('Admin notes saved.');
+      await refresh();
+    } catch (notesError: unknown) {
+      setError(errorMessage(notesError));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const visibleRows = rows.filter(application => {
+    const matchesStatus = filter === 'ALL' || application.status === filter;
+    const haystack = `${application.full_name} ${application.email} ${application.program_title}`.toLowerCase();
+    return matchesStatus && haystack.includes(search.toLowerCase());
+  });
+  const volunteerPageSize = 10;
+  const volunteerPageCount = Math.max(1, Math.ceil(visibleRows.length / volunteerPageSize));
+  const pagedVolunteerRows = visibleRows.slice((volunteerPage - 1) * volunteerPageSize, volunteerPage * volunteerPageSize);
+
+  return (
+    <section className="mt-5 grid gap-4">
+      <p className="text-sm text-slate-600">{rows.length} volunteer application{rows.length === 1 ? '' : 's'} across all programs.</p>
+      <div className="card flex flex-col gap-3 p-4 sm:flex-row">
+        <input className="input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email or program" />
+        <select className="input sm:max-w-52" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="ALL">All statuses</option><option value="NEW">New</option><option value="REVIEWING">Reviewing</option><option value="APPROVED">Approved</option><option value="DECLINED">Declined</option>
+        </select>
+        <a className="btn btn-outline" href="/api/admin/volunteer-applications/export" target="_blank" rel="noopener noreferrer">Export CSV</a>
+      </div>
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 p-3">
+          <span className="mr-auto text-sm font-bold">{selectedIds.length} selected</span>
+          <button type="button" className="btn btn-primary py-2" disabled={savingId === 'bulk'} onClick={() => void bulkUpdate('APPROVED')}>Approve selected</button>
+          <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === 'bulk'} onClick={() => void bulkUpdate('DECLINED')}>Decline selected</button>
+        </div>
+      )}
+      {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
+      {notice && <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</div>}
+      {loading ? <div className="card p-5 text-slate-500">Loading volunteer applications...</div> : visibleRows.length ? (
+        pagedVolunteerRows.map(application => (
+          <article key={`${application.id}-${application.status}`} className="card flex flex-wrap items-center justify-between gap-3 p-4">
+            <input
+              type="checkbox"
+              aria-label={`Select ${application.full_name}`}
+              checked={selectedIds.includes(application.id)}
+              onChange={event => setSelectedIds(current => event.target.checked ? [...current, application.id] : current.filter(id => id !== application.id))}
+            />
+            <header className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="admin-overline">{application.program_title}</p>
+                <button type="button" className="mt-1 text-left text-lg font-black text-emerald-950 hover:underline" onClick={() => setSelected(application)}>
+                  {application.full_name}
+                </button>
+                <p className="text-xs text-slate-500">Tap name to view application details</p>
+              </div>
+            </header>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="badge bg-slate-100 text-slate-700">{application.status}</span>
+              {application.status !== 'APPROVED' && (
+                <button type="button" className="btn btn-primary py-2" disabled={savingId === application.id} onClick={() => void update(application, 'APPROVED')}>
+                  {savingId === application.id ? 'Saving...' : 'Approve'}
+                </button>
+              )}
+              {application.status !== 'DECLINED' && (
+                <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === application.id} onClick={() => void update(application, 'DECLINED')}>
+                  Decline
+                </button>
+              )}
+            </div>
+          </article>
+        ))
+      ) : <div className="card p-5 text-sm text-slate-500">No volunteer applications have been submitted yet.</div>}
+      {volunteerPageCount > 1 && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-100 p-3 text-sm">
+          <button type="button" className="btn btn-outline py-2" disabled={volunteerPage === 1} onClick={() => setVolunteerPage(value => Math.max(1, value - 1))}>Previous</button>
+          <span>Page {volunteerPage} of {volunteerPageCount}</span>
+          <button type="button" className="btn btn-outline py-2" disabled={volunteerPage === volunteerPageCount} onClick={() => setVolunteerPage(value => Math.min(volunteerPageCount, value + 1))}>Next</button>
+        </div>
+      )}
+      {selected && (
+        <div className="admin-modal-backdrop" role="presentation" onClick={() => setSelected(null)}>
+          <section className="admin-modal-card" role="dialog" aria-modal="true" aria-labelledby="volunteer-details-title" onClick={event => event.stopPropagation()}>
+            <header className="flex items-start justify-between gap-4">
+              <div><p className="admin-overline">{selected.program_title}</p><h2 id="volunteer-details-title" className="mt-1 text-xl font-black text-emerald-950">{selected.full_name}</h2></div>
+              <button type="button" className="btn btn-outline px-3 py-2" aria-label="Close application details" onClick={() => setSelected(null)}><X size={18} /></button>
+            </header>
+            <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
+              <div><dt className="font-bold text-slate-500">Email</dt><dd><a className="hover:underline" href={`mailto:${selected.email}`}>{selected.email}</a></dd></div>
+              <div><dt className="font-bold text-slate-500">Phone</dt><dd><a className="hover:underline" href={`tel:${selected.phone}`}>{selected.phone}</a></dd></div>
+              <div><dt className="font-bold text-slate-500">Preferred role</dt><dd>{selected.preferred_role}</dd></div>
+              <div><dt className="font-bold text-slate-500">Applied</dt><dd>{new Date(selected.created_at).toLocaleString()}</dd></div>
+              <div><dt className="font-bold text-slate-500">Availability</dt><dd className="whitespace-pre-wrap">{selected.availability}</dd></div>
+              <div><dt className="font-bold text-slate-500">Relevant experience</dt><dd className="whitespace-pre-wrap">{selected.experience || 'Not provided'}</dd></div>
+              <div className="sm:col-span-2"><dt className="font-bold text-slate-500">Motivation</dt><dd className="whitespace-pre-wrap">{selected.motivation}</dd></div>
+            </dl>
+            <form onSubmit={event => void saveNotes(event, selected)} className="mt-5 grid gap-2 border-t border-slate-100 pt-5">
+              <label className="grid gap-2 text-sm font-bold">Admin notes<textarea className="input" name="admin_notes" defaultValue={selected.admin_notes || ''} rows={3} maxLength={5000} /></label>
+              <button className="btn btn-primary justify-self-start" disabled={savingId === selected.id}>{savingId === selected.id ? 'Saving...' : 'Save notes'}</button>
+            </form>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ReadinessAdmin() {
   const [result, setResult] = useState<{ production: boolean; ready: boolean; checks: Array<{ key: string; label: string; ready: boolean; detail: string }> } | null>(null);
   const [error, setError] = useState<string>('');
@@ -707,18 +941,36 @@ function PromoAdmin() {
 
 function RoleAdmin() {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const refresh = () => api<Array<Record<string, unknown>>>('/api/admin/roles').then(setRows).catch(console.error);
   useEffect(() => { void refresh(); }, []);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    await api('/api/admin/roles',{method:'POST',body:JSON.stringify({email:String(form.get('email')||''),role:String(form.get('role')||'USHER')})});
-    event.currentTarget.reset();
-    refresh();
+    setError('');
+    setNotice('');
+    try {
+      const result = await api<{ role: string; email_status?: string }>('/api/admin/roles', {
+        method: 'POST',
+        body: JSON.stringify({ email: String(form.get('email') || ''), role: String(form.get('role') || 'USHER') })
+      });
+      event.currentTarget.reset();
+      refresh();
+      setNotice(result.role !== 'SUPER_ADMIN'
+        ? result.email_status === 'SENT'
+          ? 'Password setup invitation sent by email.'
+          : 'Role added, but the invitation email could not be sent.'
+        : 'Admin role added.');
+    } catch (submitError: unknown) {
+      setError(errorMessage(submitError));
+    }
   };
   return (
     <div className="mt-5 grid gap-5">
-      <p className="text-sm text-slate-600">Active email addresses can sign in with the configured shared admin password.</p>
+      <p className="text-sm text-slate-600">Super administrators use the shared password. Program administrators, ushers, and finance users receive an email invitation to create their own password.</p>
+      {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
+      {notice && <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</div>}
       <form onSubmit={submit} className="card grid gap-3 p-5 md:grid-cols-[1fr_240px_auto]"><input className="input" name="email" type="email" placeholder="Admin email" required /><select className="input" name="role"><option>SUPER_ADMIN</option><option>PROGRAM_ADMIN</option><option>USHER</option><option>FINANCE</option></select><button className="btn btn-primary">Add Role</button></form>
       <div className="card">{rows.map(row => <div key={String(row.id)} className="flex items-center justify-between border-b p-4 last:border-0"><span>{String(row.email)}</span><span className="badge bg-emerald-100 text-emerald-800">{String(row.role)}</span></div>)}</div>
     </div>
@@ -727,21 +979,53 @@ function RoleAdmin() {
 
 function AuditAdmin() {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
-  useEffect(() => { api<Array<Record<string, unknown>>>('/api/admin/audit').then(setRows).catch(console.error); }, []);
-  return <div className="mt-5 card">{rows.map(row => <div key={String(row.id)} className="border-b p-4 last:border-0"><b>{String(row.action)}</b><div className="text-sm text-slate-500">{String(row.entity_type || '')} • {String(row.actor || 'System')} • {String(row.created_at)}</div></div>)}</div>;
+  const [action, setAction] = useState('');
+  const [entityType, setEntityType] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = async () => {
+    setLoading(true);
+    setError('');
+    const params = new URLSearchParams({ limit: '100' });
+    if (action) params.set('action', action);
+    if (entityType) params.set('entity_type', entityType);
+    if (from) params.set('from', new Date(from).toISOString());
+    if (to) params.set('to', new Date(to).toISOString());
+    try { setRows(await api<Array<Record<string, unknown>>>(`/api/admin/audit?${params}`)); }
+    catch (loadError: unknown) { setError(errorMessage(loadError)); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void refresh(); }, []);
+  return (
+    <section className="mt-5 grid gap-4">
+      <div className="card grid gap-3 p-4 md:grid-cols-4">
+        <input className="input" value={action} onChange={event => setAction(event.target.value)} placeholder="Action contains..." />
+        <input className="input" value={entityType} onChange={event => setEntityType(event.target.value)} placeholder="Entity type" />
+        <input className="input" type="date" value={from} onChange={event => setFrom(event.target.value)} />
+        <input className="input" type="date" value={to} onChange={event => setTo(event.target.value)} />
+        <button type="button" className="btn btn-primary md:col-span-4" onClick={() => void refresh()}>{loading ? 'Loading...' : 'Apply filters'}</button>
+      </div>
+      {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
+      <div className="card">{rows.map(row => <div key={String(row.id)} className="border-b p-4 last:border-0"><b>{String(row.action)}</b><div className="text-sm text-slate-500">{String(row.entity_type || '')} • {String(row.actor || 'System')} • {String(row.created_at)}</div>{row.details !== null && row.details !== undefined && <pre className="mt-2 overflow-x-auto text-xs text-slate-500">{JSON.stringify(row.details, null, 2)}</pre>}</div>)}</div>
+      {!loading && !rows.length && <p className="text-sm text-slate-500">No audit activity matches these filters.</p>}
+    </section>
+  );
 }
 
 type AdminContentType = 'speakers'|'testimonials'|'itinerary_items'|'impact_stats'|'media_items'|'program_agenda'|'faqs'|'sponsors';
 const contentEditFields: Record<AdminContentType, Array<{ name: string; label: string; multiline?: boolean }>> = {
-  speakers: [{ name: 'name', label: 'Name' }, { name: 'role', label: 'Role' }, { name: 'organization', label: 'Organization' }, { name: 'photo_url', label: 'Photo URL' }, { name: 'bio', label: 'Biography', multiline: true }],
-  testimonials: [{ name: 'person_name', label: 'Person name' }, { name: 'person_role', label: 'Role' }, { name: 'photo_url', label: 'Photo URL' }, { name: 'quote', label: 'Quote', multiline: true }],
+  speakers: [{ name: 'name', label: 'Name' }, { name: 'role', label: 'Role' }, { name: 'organization', label: 'Organization' }, { name: 'photo_url', label: 'Photo' }, { name: 'bio', label: 'Biography', multiline: true }],
+  testimonials: [{ name: 'person_name', label: 'Person name' }, { name: 'person_role', label: 'Role' }, { name: 'photo_url', label: 'Photo' }, { name: 'quote', label: 'Quote', multiline: true }],
   itinerary_items: [{ name: 'date_label', label: 'Date / location' }, { name: 'time_label', label: 'Time' }, { name: 'title', label: 'Title' }, { name: 'venue', label: 'Venue' }],
   impact_stats: [{ name: 'value', label: 'Value' }, { name: 'label', label: 'Label' }],
-  media_items: [{ name: 'title', label: 'Title' }, { name: 'image_url', label: 'Image URL' }, { name: 'category', label: 'Category' }, { name: 'caption', label: 'Caption', multiline: true }],
+  media_items: [{ name: 'title', label: 'Title' }, { name: 'image_url', label: 'Image' }, { name: 'category', label: 'Category' }, { name: 'caption', label: 'Caption', multiline: true }],
   program_agenda: [{ name: 'program_id', label: 'Program' }, { name: 'time_label', label: 'Time' }, { name: 'title', label: 'Title' }, { name: 'speaker_name', label: 'Speaker' }, { name: 'description', label: 'Description', multiline: true }],
   faqs: [{ name: 'question', label: 'Question', multiline: true }, { name: 'answer', label: 'Answer', multiline: true }],
-  sponsors: [{ name: 'name', label: 'Sponsor name' }, { name: 'logo_url', label: 'Logo URL' }, { name: 'website_url', label: 'Website URL' }, { name: 'tier', label: 'Sponsor tier' }]
+  sponsors: [{ name: 'name', label: 'Sponsor name' }, { name: 'logo_url', label: 'Logo' }, { name: 'website_url', label: 'Website URL' }, { name: 'tier', label: 'Sponsor tier' }]
 };
+const imageFieldNames = new Set(['photo_url','image_url','logo_url','banner_url','og_image']);
 
 function ContentAdmin({ programs }: { programs: Program[] }) {
   const [type, setType] = useState<AdminContentType>('speakers');
@@ -793,14 +1077,14 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
       <div className="flex flex-wrap gap-2">{([['speakers','Speakers'],['program_agenda','Program Agendas'],['testimonials','Testimonials'],['itinerary_items','Itinerary'],['impact_stats','Impact Stats'],['media_items','Gallery'],['faqs','FAQs'],['sponsors','Sponsors']] as const).map(([value,label]) => <button key={value} onClick={() => setType(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${type===value?'emerald text-white':'border bg-white'}`}>{label}</button>)}</div>
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
       <form onSubmit={submit} className="card grid gap-3 p-5 md:grid-cols-2">
-        {type==='speakers' && <><input className="input" name="name" placeholder="Speaker name" required /><input className="input" name="role" placeholder="Role" /><input className="input" name="organization" placeholder="Organization" /><input className="input" name="photo_url" placeholder="Photo URL" /><textarea className="input md:col-span-2" name="bio" placeholder="Biography" /></>}
-        {type==='testimonials' && <><input className="input" name="person_name" placeholder="Person name" required /><input className="input" name="person_role" placeholder="Role" /><input className="input" name="photo_url" placeholder="Photo URL" /><textarea className="input md:col-span-2" name="quote" placeholder="Testimonial quote" required /></>}
+        {type==='speakers' && <><input className="input" name="name" placeholder="Speaker name" required /><input className="input" name="role" placeholder="Role" /><input className="input" name="organization" placeholder="Organization" /><div className="md:col-span-2"><ImagePicker name="photo_url" label="Speaker photo" /></div><textarea className="input md:col-span-2" name="bio" placeholder="Biography" /></>}
+        {type==='testimonials' && <><input className="input" name="person_name" placeholder="Person name" required /><input className="input" name="person_role" placeholder="Role" /><div className="md:col-span-2"><ImagePicker name="photo_url" label="Testimonial photo" /></div><textarea className="input md:col-span-2" name="quote" placeholder="Testimonial quote" required /></>}
         {type==='itinerary_items' && <><input className="input" name="date_label" placeholder="Date / location" required /><input className="input" name="time_label" placeholder="Time" /><input className="input" name="title" placeholder="Event title" required /><input className="input" name="venue" placeholder="Venue" /></>}
         {type==='impact_stats' && <><input className="input" name="value" placeholder="Value, e.g. 88%" required /><input className="input" name="label" placeholder="Label" required /></>}
-        {type==='media_items' && <><input className="input" name="title" placeholder="Image title" /><input className="input" name="image_url" placeholder="Image URL" required /><input className="input" name="category" placeholder="Category" /><textarea className="input md:col-span-2" name="caption" placeholder="Caption" /></>}
+        {type==='media_items' && <><input className="input" name="title" placeholder="Image title" /><div className="md:col-span-2"><ImagePicker name="image_url" label="Gallery image" required /></div><input className="input" name="category" placeholder="Category" /><textarea className="input md:col-span-2" name="caption" placeholder="Caption" /></>}
         {type==='program_agenda' && <><select className="input" name="program_id" required defaultValue=""><option value="" disabled>Select a program</option>{programs.map(program => <option key={program.id} value={program.id}>{program.title}</option>)}</select><input className="input" name="time_label" placeholder="Time" /><input className="input" name="title" placeholder="Agenda item" required /><input className="input" name="speaker_name" placeholder="Speaker" /><textarea className="input md:col-span-2" name="description" placeholder="Agenda description" /></>}
         {type==='faqs' && <><input className="input md:col-span-2" name="question" placeholder="Question" required /><textarea className="input md:col-span-2" name="answer" placeholder="Answer" rows={3} required /></>}
-        {type==='sponsors' && <><input className="input" name="name" placeholder="Sponsor name" required /><input className="input" name="logo_url" placeholder="Logo URL (absolute or /path)" required /><input className="input" name="website_url" placeholder="Website URL (optional)" /><input className="input" name="tier" placeholder="Sponsor tier (optional)" /></>}
+        {type==='sponsors' && <><input className="input" name="name" placeholder="Sponsor name" required /><div className="md:col-span-2"><ImagePicker name="logo_url" label="Sponsor logo" required /></div><input className="input" name="website_url" placeholder="Website URL (optional)" /><input className="input" name="tier" placeholder="Sponsor tier (optional)" /></>}
         <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" name="published" defaultChecked />Visible on public site</label>
         <label className="grid gap-1 text-sm font-bold">Display order<input className="input" type="number" name="sort_order" min="0" defaultValue="0" /></label>
         <button className="btn btn-primary md:col-span-2">Add Content</button>
@@ -817,6 +1101,8 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
           <form onSubmit={saveEdit} className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2">
             {contentEditFields[type].map(field => field.name === 'program_id'
               ? <label key={field.name} className="grid gap-1 text-sm font-bold">{field.label}<select className="input" name={field.name} defaultValue={String(editing[field.name] || '')} required><option value="" disabled>Select program</option>{programs.map(program => <option key={program.id} value={program.id}>{program.title}</option>)}</select></label>
+              : imageFieldNames.has(field.name)
+              ? <div key={field.name} className="grid gap-1 text-sm font-bold">{field.label}<ImagePicker name={field.name} label={field.label} defaultValue={String(editing[field.name] || '')} required={['image_url','logo_url'].includes(field.name)} /></div>
               : <label key={field.name} className="grid gap-1 text-sm font-bold">{field.label}{field.multiline
                 ? <textarea className="input" name={field.name} defaultValue={String(editing[field.name] || '')} rows={3} />
                 : <input className="input" name={field.name} defaultValue={String(editing[field.name] || '')} />}
@@ -892,7 +1178,7 @@ function MetadataAdmin() {
     const form = new FormData(event.currentTarget);
     await api('/api/admin/metadata',{method:'PUT',body:JSON.stringify({title:String(form.get('title')||''),description:String(form.get('description')||''),og_image:String(form.get('og_image')||''),privacy_policy:String(form.get('privacy_policy')||''),terms:String(form.get('terms')||''),cookie_consent:true})});
   };
-  return <form onSubmit={save} className="card mt-5 grid gap-3 p-5"><input className="input" name="title" defaultValue={String(metadata.title||'')} placeholder="SEO title" /><textarea className="input" name="description" defaultValue={String(metadata.description||'')} placeholder="SEO description" rows={3} /><input className="input" name="og_image" defaultValue={String(metadata.og_image||'')} placeholder="Social sharing image URL" /><textarea className="input" name="privacy_policy" defaultValue={String(metadata.privacy_policy||'')} placeholder="Privacy policy" rows={5} /><textarea className="input" name="terms" defaultValue={String(metadata.terms||'')} placeholder="Terms of use" rows={5} /><button className="btn btn-primary">Save SEO &amp; Policies</button></form>;
+  return <form onSubmit={save} className="card mt-5 grid gap-3 p-5"><input className="input" name="title" defaultValue={String(metadata.title||'')} placeholder="SEO title" /><textarea className="input" name="description" defaultValue={String(metadata.description||'')} placeholder="SEO description" rows={3} /><ImagePicker name="og_image" label="Social sharing image" defaultValue={String(metadata.og_image||'')} /><textarea className="input" name="privacy_policy" defaultValue={String(metadata.privacy_policy||'')} placeholder="Privacy policy" rows={5} /><textarea className="input" name="terms" defaultValue={String(metadata.terms||'')} placeholder="Terms of use" rows={5} /><button className="btn btn-primary">Save SEO &amp; Policies</button></form>;
 }
 
 function PasswordAdmin() {
