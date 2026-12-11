@@ -38,7 +38,8 @@ export function ImagePicker({ name, defaultValue = '', required = false, label =
       const uploadResponse = await fetch(presigned.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type },
-        body: file
+        body: file,
+        mode: 'cors'
       });
       if (!uploadResponse.ok) throw new Error('The image upload failed.');
       setValue(presigned.publicUrl);

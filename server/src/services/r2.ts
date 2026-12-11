@@ -31,3 +31,29 @@ export async function getUploadUrl(key: string, contentType: string): Promise<{ 
   const publicUrl = `${process.env.R2_PUBLIC_URL?.replace(/\/$/, '')}/${key}`;
   return { uploadUrl, publicUrl };
 }
+
+export async function configureR2Cors(): Promise<void> {
+  const origins = [
+    process.env.CLIENT_URL,
+    'https://lecgroupsummits.vercel.app',
+    'http://localhost:5173'
+  ].filter((origin): origin is string => Boolean(origin)).map(origin => origin.replace(/\/$/, ''));
+  const { PutBucketCorsCommand } = require('@aws-sdk/client-s3') as {
+    PutBucketCorsCommand: new (input: unknown) => unknown;
+  };
+  const r2Client = getR2Client() as unknown as {
+    send(command: unknown): Promise<unknown>;
+  };
+  await r2Client.send(new PutBucketCorsCommand({
+    Bucket: requiredEnv('R2_BUCKET_NAME'),
+    CORSConfiguration: {
+      CORSRules: [{
+        AllowedOrigins: [...new Set(origins)],
+        AllowedMethods: ['PUT'],
+        AllowedHeaders: ['Content-Type', 'x-amz-checksum-crc32', 'x-amz-sdk-checksum-algorithm'],
+        ExposeHeaders: ['ETag'],
+        MaxAgeSeconds: 3600
+      }]
+    }
+  }));
+}

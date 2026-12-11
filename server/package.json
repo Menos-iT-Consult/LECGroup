@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "r2:cors": "tsx src/configure-r2-cors.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.890.0",
