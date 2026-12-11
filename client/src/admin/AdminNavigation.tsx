@@ -2,7 +2,7 @@ import {
   GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck,
   Settings, Ticket, UserCheck, Users
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export const adminTabs = [
   { id: 'overview', label: 'Overview', detail: 'Dashboard summary', Icon: MonitorCheck },
@@ -47,6 +47,19 @@ export const adminGroups = [
 
 export function AdminNavigation({ tab, role, onChange }: { tab: AdminTab; role: AdminRole; onChange: (tab: AdminTab) => void }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
   const navigate = (id: AdminTab) => {
     onChange(id);
     setOpen(false);
