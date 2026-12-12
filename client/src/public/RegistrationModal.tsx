@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { jsPDF } from 'jspdf';
+import { ArrowRight, CheckCircle2, Copy, Download, X } from 'lucide-react';
+import { api, errorMessage } from '../lib/api';
+import type { FormQuestion, PaymentSettings, Program, Registration } from '../types';
+import { CustomQuestionFields, collectCustomAnswers } from './CustomQuestionFields';
+
+export function RegistrationModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [method, setMethod] = useState<'MOMO_API' | 'MOMO_FALLBACK'>('MOMO_API');
+  const [transactionId, setTransactionId] = useState<string>('');
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+  const [registration, setRegistration] = useState<Registration | null>(null);
+  const [promoCode, setPromoCode] = useState<string>('');
+  const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
+  const [formQuestionsError, setFormQuestionsError] = useState<string>('');
+  const [formQuestionsLoading, setFormQuestionsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    api<FormQuestion[]>('/api/forms/registration')
+      .then(setFormQuestions)
+      .catch(error => setFormQuestionsError(errorMessage(error)))
+      .finally(() => setFormQuestionsLoading(false));
+  }, []);
+
+  const poll = async (id: string): Promise<void> => {
+    setStep(2);
+    for (let i = 0; i < 30; i++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      try {
+        const status = await api<{ status: Registration['payment_status'] }>(`/api/registrations/${id}/payment-status`);
+        setRegistration(current => current ? { ...current, payment_status: status.status } : current);
+        if (['PAID', 'FAILED'].includes(status.status)) {
+          setStep(3);
+          return;
+        }
+      } catch {}
+    }
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    const form = new FormData(event.currentTarget);
+    const body = {
+      program_id: program.id,
+      full_name: String(form.get('full_name') ?? ''),
+      email: String(form.get('email') ?? ''),
+      phone: String(form.get('phone') ?? ''),
+      communications_opt_in: true,
+      institution: String(form.get('institution') ?? ''),
+      level_or_role: String(form.get('level_or_role') ?? ''),
+      promo_code: promoCode,
+      payment_method: program.is_paid ? method : 'FREE',
+      custom_answers: collectCustomAnswers(form, formQuestions),
+      ...(method === 'MOMO_FALLBACK' ? { momo_transaction_id: transactionId } : {})
+    };
+    try {
+      const result = await api<Registration>('/api/registrations', { method: 'POST', body: JSON.stringify(body) });
+      setRegistration(result);
+      if (result.payment_status === 'PENDING_API') poll(result.id);
+      else setStep(3);
+    } catch (err: unknown) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-3">
+      <div className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white">
+        <div className="flex items-center justify-between border-b px-5 py-4">
+          <div><p className="text-xs font-black text-amber-600">REGISTER FOR</p><h3 className="font-black">{program.title}</h3></div>
+          <button onClick={onClose}><X /></button>
+        </div>
+        <div className="p-5">
+          {step === 1 && (
+            <form onSubmit={submit} className="grid gap-3">
+              <input className="input" name="full_name" placeholder="Full name" required />
+              <input className="input" name="phone" placeholder="MoMo / phone number" required />
+              <input className="input" name="email" type="email" placeholder="Email address" required />
+              {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formQuestionsError}</div>}
+              <CustomQuestionFields fields={formQuestions} />
+              {program.is_paid && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
+              {program.is_paid && (
+                <>
+                  <p className="mt-2 text-sm font-bold">Choose payment method</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {settings.momo_api_enabled !== false && (
+                      <button type="button" onClick={() => setMethod('MOMO_API')} className={`rounded-xl border p-3 text-left ${method === 'MOMO_API' ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}`}><b>Instant MoMo</b><div className="text-xs">STK Push prompt</div></button>
+                    )}
+                    {settings.fallback_enabled !== false && (
+                      <button type="button" onClick={() => setMethod('MOMO_FALLBACK')} className={`rounded-xl border p-3 text-left ${method === 'MOMO_FALLBACK' ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}`}><b>Official Number</b><div className="text-xs">Manual transfer</div></button>
+                    )}
+                  </div>
+                </>
+              )}
+              {program.is_paid && method === 'MOMO_FALLBACK' && (
+                <div className="rounded-xl bg-amber-50 p-4 text-sm">
+                  <b>{settings.fallback_account_name || 'Success Africa / LEC Group'}</b>
+                  <div className="mt-2 text-2xl font-black">{settings.fallback_number || '024 504 0255'}</div>
+                  <div>Amount: <b>GHS {Number(program.price_ghs).toFixed(2)}</b></div>
+                  <button type="button" onClick={() => navigator.clipboard?.writeText(settings.fallback_number || '0245040255')} className="btn btn-outline mt-3 py-2"><Copy size={15}/> Copy number</button>
+                  <input className="input mt-3" value={transactionId} onChange={event => setTransactionId(event.target.value)} placeholder="MoMo Transaction ID" required />
+                </div>
+              )}
+              {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
+              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : 'Continue to Registration'} <ArrowRight size={16}/></button>
+            </form>
+          )}
+          {step === 2 && (
+            <div className="py-10 text-center">
+              <div className="mx-auto h-14 w-14 animate-spin rounded-full border-4 border-emerald-100 border-t-emerald-700" />
+              <h3 className="mt-5 text-xl font-black">Waiting for MoMo PIN approval...</h3>
+              <p className="mt-2 text-sm text-slate-500">Do not close this window.</p>
+              <button onClick={() => setStep(1)} className="btn btn-outline mt-5">Switch to Official Number</button>
+            </div>
+          )}
+          {step === 3 && registration && (
+            <div className="text-center">
+              <div className={`mx-auto grid h-14 w-14 place-items-center rounded-full ${['FREE','PAID'].includes(registration.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}><CheckCircle2 /></div>
+              <h3 className="mt-3 text-2xl font-black">{['FREE','PAID'].includes(registration.payment_status) ? 'Registration Confirmed' : 'Pending Verification'}</h3>
+              <p className="mt-1 text-sm text-slate-500">{program.title}</p>
+              <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
+              <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                <button onClick={() => window.print()} className="btn btn-primary"><Download size={16}/> Print Pass</button>
+                <button onClick={() => {
+                  const pdf = new jsPDF({ unit: 'pt', format: 'a5' });
+                  pdf.setFillColor(18,55,42);
+                  pdf.rect(0,0,420,595,'F');
+                  pdf.setTextColor(242,201,76);
+                  pdf.setFont('helvetica','bold');
+                  pdf.setFontSize(24);
+                  pdf.text('SUCCESS AFRICA',210,80,{align:'center'});
+                  pdf.setTextColor(255,255,255);
+                  pdf.setFontSize(18);
+                  pdf.text(program.title,210,130,{align:'center',maxWidth:340});
+                  pdf.text(registration.full_name,210,220,{align:'center',maxWidth:340});
+                  pdf.setFontSize(14);
+                  pdf.text(`TICKET ${registration.ticket_code}`,210,270,{align:'center'});
+                  pdf.save(`${registration.ticket_code}.pdf`);
+                }} className="btn btn-gold"><Download size={16}/> Download PDF</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
