@@ -66,9 +66,13 @@ export interface PageSettings {
   social_youtube?: string;
   social_twitter?: string;
   registration_email_subject?: string;
+  registration_email_heading?: string;
+  registration_email_preheader?: string;
   registration_email_body?: string;
   registration_sms_template?: string;
   waitlist_email_subject?: string;
+  waitlist_email_heading?: string;
+  waitlist_email_preheader?: string;
   waitlist_email_body?: string;
   event_reminder_sms_template?: string;
   post_event_sms_template?: string;

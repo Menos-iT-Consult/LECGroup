@@ -12,6 +12,22 @@ import { Footer, Header } from './components/SiteChrome';
 export { Footer, Header } from './components/SiteChrome';
 
 function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
+  const [multipleChoiceAnswers, setMultipleChoiceAnswers] = useState<Record<string, string[]>>({});
+
+  const updateMultipleChoice = (fieldId: string, option: string, checked: boolean, checkbox: HTMLInputElement) => {
+    checkbox.closest('.grid')?.querySelector<HTMLInputElement>('input[data-multiple-choice-required]')
+      ?.setCustomValidity('');
+    setMultipleChoiceAnswers(current => {
+      const selected = current[fieldId] || [];
+      return {
+        ...current,
+        [fieldId]: checked
+          ? [...selected.filter(value => value !== option), option]
+          : selected.filter(value => value !== option)
+      };
+    });
+  };
+
   return <>{fields.map(field => {
     const name = `custom_${field.id}`;
     const required = field.required && field.type !== 'multiple_choice';
@@ -22,16 +38,42 @@ function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
         control = <textarea className={inputClass} name={name} rows={3} required={required} />;
         break;
       case 'single_choice':
-        control = <div className="grid gap-2">{field.options.map(option => <label key={option} className="flex items-center gap-2 text-sm"><input type="radio" name={name} value={option} required={required} />{option}</label>)}</div>;
+        control = <div className="grid gap-2">{field.options.map(option => <label key={option} className="form-choice-control flex items-center gap-2 text-sm"><input type="radio" name={name} value={option} required={required} />{option}</label>)}</div>;
         break;
       case 'multiple_choice':
-        control = <div className="grid gap-2">{field.options.map(option => <label key={option} className="flex items-center gap-2 text-sm"><input type="checkbox" name={name} value={option} />{option}</label>)}</div>;
+        control = (
+          <div className="grid gap-2">
+            {field.options.map(option => (
+              <label key={option} className="form-choice-control flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name={name}
+                  value={option}
+                  checked={(multipleChoiceAnswers[field.id] || []).includes(option)}
+                  onChange={event => updateMultipleChoice(field.id, option, event.target.checked, event.target)}
+                />
+                {option}
+              </label>
+            ))}
+            <input
+              className="sr-only"
+              type="text"
+              tabIndex={-1}
+              aria-hidden="true"
+              data-multiple-choice-required
+              required={field.required}
+              value={(multipleChoiceAnswers[field.id] || []).join(',')}
+              onChange={() => {}}
+              onInvalid={event => event.currentTarget.setCustomValidity('Select at least one option.')}
+            />
+          </div>
+        );
         break;
       case 'dropdown':
         control = <select className={inputClass} name={name} required={required}><option value="">Select an option</option>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>;
         break;
       case 'checkbox':
-        control = <label className="flex items-center gap-2 text-sm"><input type="checkbox" name={name} value="true" required={required} />Yes</label>;
+        control = <label className="form-choice-control flex items-center gap-2 text-sm"><input type="checkbox" name={name} value="true" required={required} />Yes</label>;
         break;
       default:
         control = <input className={inputClass} name={name} type={field.type === 'short_text' ? 'text' : field.type} required={required} />;
@@ -75,7 +117,7 @@ export function PolicyPage({ terms = false }: { terms?: boolean }) {
         <article className="card mt-8 whitespace-pre-wrap p-6 leading-8 text-slate-700">
           {terms
             ? (metadata.terms || 'By using this website and registering for Success Africa programs, you agree to provide accurate information and follow event rules. Program terms, refunds and cancellation policies may vary by event.')
-            : (metadata.privacy_policy || 'Success Africa collects the information you submit for registration, volunteer applications, partnerships, payment verification and event communication. Volunteer application details are used to review applications and coordinate program staffing. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the event team.')}
+            : (metadata.privacy_policy || 'Success Africa collects the information you submit for registration, volunteer applications, partnerships, payment verification and event communication. By registering, you automatically consent to receive event-related SMS messages and Success Africa newsletter updates. Volunteer application details are used to review applications and coordinate program staffing. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the event team.')}
         </article>
       </main>
       <Footer />
@@ -147,7 +189,7 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
       full_name: String(form.get('full_name') ?? ''),
       email: String(form.get('email') ?? ''),
       phone: String(form.get('phone') ?? ''),
-      communications_opt_in: form.has('communications_opt_in'),
+      communications_opt_in: true,
       institution: String(form.get('institution') ?? ''),
       level_or_role: String(form.get('level_or_role') ?? ''),
       promo_code: promoCode,
@@ -182,10 +224,6 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
               <input className="input" name="email" type="email" placeholder="Email address" required />
               {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formQuestionsError}</div>}
               <CustomQuestionFields fields={formQuestions} />
-              <label className="flex items-start gap-2 text-sm text-slate-600">
-                <input className="mt-1" type="checkbox" name="communications_opt_in" />
-                <span>Send me optional event reminders and Success Africa updates by SMS.</span>
-              </label>
               {program.is_paid && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
               {program.is_paid && (
                 <>

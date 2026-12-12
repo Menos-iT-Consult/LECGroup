@@ -14,6 +14,7 @@ import { requestToPay, getRequestToPayStatus } from './services/momo.js';
 import { sendSMS } from './services/sms.js';
 import { getUploadUrl } from './services/r2.js';
 import { getEmailDeliveryStatus, sendEmail } from './services/email.js';
+import { renderEmailTemplate } from './services/email-template.js';
 import type { ErrorRequestHandler } from 'express';
 import type {
   AdminPasswordRecord, PaymentSettingsRecord, ProgramRecord,
@@ -78,11 +79,18 @@ async function sendTrackedSms(
   return status;
 }
 
-async function sendTrackedEmail(to: string, subject: string, body: string): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
+async function sendTrackedEmail(
+  to: string,
+  subject: string,
+  body: string,
+  heading = subject,
+  preheader = ''
+): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
   let status: 'SENT' | 'SKIPPED' | 'FAILED' = 'SENT';
   let errorMessage: string | null = null;
+  const html = renderEmailTemplate({ heading, body, preheader });
   try {
-    const result = await sendEmail(to, subject, body);
+    const result = await sendEmail(to, subject, body, html);
     if (!result.sent) status = 'SKIPPED';
   } catch (error: unknown) {
     status = 'FAILED';
@@ -90,7 +98,7 @@ async function sendTrackedEmail(to: string, subject: string, body: string): Prom
   }
   await pool.query(
     `INSERT INTO email_logs (recipient,subject,body,status,error) VALUES ($1,$2,$3,$4,$5)`,
-    [to,subject,body,status,errorMessage]
+    [to,subject,html,status,errorMessage]
   );
   return status;
 }
@@ -135,9 +143,13 @@ const socialLinksSchema = z.object({
 });
 const notificationTemplatesSchema = z.object({
   registration_email_subject: z.string().trim().max(200).optional(),
+  registration_email_heading: z.string().trim().max(200).optional(),
+  registration_email_preheader: z.string().trim().max(500).optional(),
   registration_email_body: z.string().trim().max(5000).optional(),
   registration_sms_template: z.string().trim().max(500).optional(),
   waitlist_email_subject: z.string().trim().max(200).optional(),
+  waitlist_email_heading: z.string().trim().max(200).optional(),
+  waitlist_email_preheader: z.string().trim().max(500).optional(),
   waitlist_email_body: z.string().trim().max(5000).optional(),
   event_reminder_sms_template: z.string().trim().max(500).optional(),
   post_event_sms_template: z.string().trim().max(500).optional()
@@ -419,7 +431,6 @@ const registrationSchema = z.object({
   full_name: z.string().trim().min(2),
   email: z.email(),
   phone: z.string().trim().min(9),
-  communications_opt_in: z.boolean().optional().default(false),
   institution: z.string().optional(),
   level_or_role: z.string().optional(),
   payment_method: z.enum(['FREE', 'MOMO_API', 'MOMO_FALLBACK']).optional(),
@@ -470,7 +481,7 @@ app.post('/api/registrations', async (req, res, next) => {
     const inserted = await pool.query<RegistrationRecord>(`
       INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,custom_answers)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
-      [program.id,ticketCodeValue,data.full_name,data.email,phone,data.communications_opt_in,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
+      [program.id,ticketCodeValue,data.full_name,data.email,phone,true,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
     const registration = inserted.rows[0];
 
     const pageSettings = await loadPageSettings();
@@ -480,7 +491,9 @@ app.post('/api/registrations', async (req, res, next) => {
       await sendTrackedEmail(
         data.email,
         applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), messageValues),
-        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), messageValues)
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), messageValues)
       );
     } else if (paymentStatus === 'PENDING_VERIFY') {
       await sendTrackedSms(phone, `Your transfer for ${program.title} is received. Ticket: ${ticketCodeValue}. Verification is pending.`, 'payment_pending_verification', program.id, registration.id);
@@ -517,7 +530,9 @@ app.post('/api/waiting-list', async (req, res, next) => {
     await sendTrackedEmail(
       data.email,
       applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_subject', 'Success Africa waitlist confirmation'), variables),
-      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_body', 'You have been added to the waitlist for {program}. We will contact you if a place becomes available.'), variables)
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_body', 'You have been added to the waitlist for {program}. We will contact you if a place becomes available.'), variables),
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_heading', 'You are on the waitlist'), variables),
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_preheader', 'We will contact you if a place becomes available.'), variables)
     );
     res.status(201).json({ ok: true });
   } catch (error) { next(error); }
@@ -570,7 +585,9 @@ app.get('/api/registrations/:id/payment-status', async (req, res, next) => {
         await sendTrackedEmail(
           registration.email,
           applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
-          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values)
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values)
         );
       }
       return res.json({ status: 'PAID' });
@@ -1105,7 +1122,9 @@ app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireR
     await sendTrackedEmail(
       rows[0].email,
       applyMessageTemplate(messageTemplate(settings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
-      applyMessageTemplate(messageTemplate(settings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values)
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_heading', 'Registration confirmed'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values)
     );
     res.json(rows[0]);
   } catch (error) { next(error); }
@@ -1174,7 +1193,7 @@ app.post('/api/admin/notifications/retry', requireAdmin, requireRoles('SUPER_ADM
       );
       if (!rows.length) return res.status(404).json({ error: 'Email log not found' });
       try {
-        await sendEmail(rows[0].recipient, rows[0].subject, rows[0].body || '');
+        await sendEmail(rows[0].recipient, rows[0].subject, '', rows[0].body || '');
         await pool.query(`UPDATE email_logs SET status='SENT',error=NULL WHERE id=$1`, [data.id]);
         res.json({ ok: true, status: 'SENT' });
       } catch (error: unknown) {

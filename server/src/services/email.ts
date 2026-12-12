@@ -49,7 +49,7 @@ export function getEmailDeliveryStatus(): { ready: boolean; detail: string } {
   return { ready: false, detail: 'Configure Gmail SMTP or RESEND_API_KEY' };
 }
 
-export async function sendEmail(to: string, subject: string, body: string): Promise<{ sent: boolean }> {
+export async function sendEmail(to: string, subject: string, body: string, html?: string): Promise<{ sent: boolean }> {
   if (hasSmtpSettings()) {
     const config = getSmtpConfig();
     const transporter = nodemailer.createTransport({
@@ -62,7 +62,8 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
       from: process.env.EMAIL_FROM || `Success Africa <${config.user}>`,
       to,
       subject,
-      text: body
+      text: body,
+      html
     });
     return { sent: true };
   }
@@ -79,7 +80,8 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
       from: process.env.EMAIL_FROM || 'Success Africa <noreply@successafricasummit.com>',
       to: [to],
       subject,
-      text: body
+      text: body,
+      html
     })
   });
   if (!response.ok) throw new Error(`Email provider returned ${response.status}`);

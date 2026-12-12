@@ -25,6 +25,7 @@ export function AdminPortal() {
   const [loginBusy, setLoginBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -54,6 +55,10 @@ export function AdminPortal() {
       setPassword('');
     } catch (err: unknown) { setError(errorMessage(err)); }
     finally { setLoginBusy(false); }
+  };
+  const logout = async () => {
+    await api('/api/admin/logout', { method: 'POST' }).catch(console.error);
+    window.location.href = '/';
   };
   const refresh = () => {
     api<DashboardStats>('/api/admin/dashboard')
@@ -141,10 +146,21 @@ export function AdminPortal() {
   const activeTab = adminTabs.find(item => item.id === tab) ?? adminTabs[0];
   return (
     <div className="admin-dashboard">
-      <Header admin />
+      <Header
+        admin
+        menuOpen={sidebarOpen}
+        onMenuToggle={() => setSidebarOpen(value => !value)}
+      />
       <main className="admin-dashboard-main">
         <div className="admin-workspace">
-          <AdminNavigation tab={tab} role={role} onChange={setTab} />
+          <AdminNavigation
+            tab={tab}
+            role={role}
+            open={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
+            onChange={setTab}
+            onLogout={() => void logout()}
+          />
           <section className="admin-content">
             <div className="admin-content-heading">
               <div>
@@ -166,7 +182,7 @@ export function AdminPortal() {
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Delegate</th><th>Program</th><th>Ticket</th><th>Payment</th><th>Check-in</th><th /></tr></thead>
                 <tbody>{pagedRegistrations.map(registration => (
                   <tr key={registration.id} className="border-t">
-                    <td className="p-4"><b>{registration.full_name}</b><div className="text-xs text-slate-500">{registration.phone}</div>{registration.communications_opt_in && <div className="mt-1 text-xs font-bold text-emerald-700">Updates opted in</div>}{formatCustomAnswers(registration.custom_answers) && <div className="mt-1 max-w-xs text-xs text-slate-500">{formatCustomAnswers(registration.custom_answers)}</div>}</td>
+                    <td className="p-4"><b>{registration.full_name}</b><div className="text-xs text-slate-500">{registration.phone}</div>{formatCustomAnswers(registration.custom_answers) && <div className="mt-1 max-w-xs text-xs text-slate-500">{formatCustomAnswers(registration.custom_answers)}</div>}</td>
                     <td>{registration.title}</td><td className="font-mono font-bold">{registration.ticket_code}</td>
                     <td><span className={`badge ${['FREE','PAID'].includes(registration.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{registration.payment_status}</span></td>
                     <td>{registration.checked_in ? <CheckCircle2 className="text-emerald-600" size={18}/> : 'Not checked'}</td>
@@ -497,9 +513,13 @@ function PageSettingsAdmin({ settings, refresh }: { settings: PageSettings; refr
       social_youtube: String(form.get('social_youtube') ?? '').trim(),
       social_twitter: String(form.get('social_twitter') ?? '').trim(),
       registration_email_subject: String(form.get('registration_email_subject') ?? '').trim(),
+      registration_email_heading: String(form.get('registration_email_heading') ?? '').trim(),
+      registration_email_preheader: String(form.get('registration_email_preheader') ?? '').trim(),
       registration_email_body: String(form.get('registration_email_body') ?? '').trim(),
       registration_sms_template: String(form.get('registration_sms_template') ?? '').trim(),
       waitlist_email_subject: String(form.get('waitlist_email_subject') ?? '').trim(),
+      waitlist_email_heading: String(form.get('waitlist_email_heading') ?? '').trim(),
+      waitlist_email_preheader: String(form.get('waitlist_email_preheader') ?? '').trim(),
       waitlist_email_body: String(form.get('waitlist_email_body') ?? '').trim(),
       event_reminder_sms_template: String(form.get('event_reminder_sms_template') ?? '').trim(),
       post_event_sms_template: String(form.get('post_event_sms_template') ?? '').trim()
@@ -593,6 +613,12 @@ function PageSettingsAdmin({ settings, refresh }: { settings: PageSettings; refr
           <label className="grid gap-1 text-sm font-bold">Registration email subject
             <input className="input" name="registration_email_subject" defaultValue={settings.registration_email_subject} maxLength={200} />
           </label>
+          <label className="grid gap-1 text-sm font-bold">Registration email heading
+            <input className="input" name="registration_email_heading" defaultValue={settings.registration_email_heading} maxLength={200} />
+          </label>
+          <label className="grid gap-1 text-sm font-bold">Registration email preview text
+            <input className="input" name="registration_email_preheader" defaultValue={settings.registration_email_preheader} maxLength={500} />
+          </label>
           <label className="grid gap-1 text-sm font-bold">Registration SMS
             <textarea className="input" name="registration_sms_template" defaultValue={settings.registration_sms_template} rows={3} maxLength={500} />
           </label>
@@ -601,6 +627,12 @@ function PageSettingsAdmin({ settings, refresh }: { settings: PageSettings; refr
           </label>
           <label className="grid gap-1 text-sm font-bold">Waitlist email subject
             <input className="input" name="waitlist_email_subject" defaultValue={settings.waitlist_email_subject} maxLength={200} />
+          </label>
+          <label className="grid gap-1 text-sm font-bold">Waitlist email heading
+            <input className="input" name="waitlist_email_heading" defaultValue={settings.waitlist_email_heading} maxLength={200} />
+          </label>
+          <label className="grid gap-1 text-sm font-bold">Waitlist email preview text
+            <input className="input" name="waitlist_email_preheader" defaultValue={settings.waitlist_email_preheader} maxLength={500} />
           </label>
           <label className="grid gap-1 text-sm font-bold">Waitlist email body
             <textarea className="input" name="waitlist_email_body" defaultValue={settings.waitlist_email_body} rows={4} maxLength={5000} />
@@ -1286,7 +1318,7 @@ function SmsAdmin({ programs }: { programs: Program[] }) {
         <option value="">Select target program</option>
         {programs.map(program => <option key={program.id} value={program.id}>{program.title}</option>)}
       </select>
-      <div className="my-3 text-xs text-slate-500">Only delegates who opted into event updates receive this message. Available variables: {'{name}'} {'{ticket_code}'}.</div>
+      <div className="my-3 text-xs text-slate-500">All registered delegates receive this message. Available variables: {'{name}'} {'{ticket_code}'}. </div>
       <textarea className="input" rows={5} maxLength={500} value={message} onChange={event => setMessage(event.target.value)} required />
       <button className="btn btn-primary mt-3"><Send size={16}/> Preview &amp; Dispatch SMS</button>
       {done && <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{done}</div>}

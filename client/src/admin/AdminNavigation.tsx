@@ -2,7 +2,7 @@ import {
   GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck,
   Settings, Ticket, UserCheck, Users
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 export const adminTabs = [
   { id: 'overview', label: 'Overview', detail: 'Dashboard summary', Icon: MonitorCheck },
@@ -45,12 +45,25 @@ export const adminGroups = [
   { label: 'System', ids: ['readiness','roles','audit','metadata','settings','password'] as AdminTab[] }
 ] as const;
 
-export function AdminNavigation({ tab, role, onChange }: { tab: AdminTab; role: AdminRole; onChange: (tab: AdminTab) => void }) {
-  const [open, setOpen] = useState(false);
+export function AdminNavigation({
+  tab,
+  role,
+  open,
+  onClose,
+  onChange,
+  onLogout
+}: {
+  tab: AdminTab;
+  role: AdminRole;
+  open: boolean;
+  onClose: () => void;
+  onChange: (tab: AdminTab) => void;
+  onLogout: () => void;
+}) {
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', closeOnEscape);
     const previousOverflow = document.body.style.overflow;
@@ -59,15 +72,14 @@ export function AdminNavigation({ tab, role, onChange }: { tab: AdminTab; role: 
       document.removeEventListener('keydown', closeOnEscape);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open]);
+  }, [open, onClose]);
   const navigate = (id: AdminTab) => {
     onChange(id);
-    setOpen(false);
+    onClose();
   };
   return (
     <>
-      <button type="button" className="admin-sidebar-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>Menu</button>
-      {open && <button type="button" className="admin-sidebar-overlay" aria-label="Close admin menu" onClick={() => setOpen(false)} />}
+      {open && <button type="button" className="admin-sidebar-overlay" aria-label="Close admin menu" onClick={onClose} />}
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
       <div className="admin-sidebar-brand">
         <span>SA</span>
@@ -96,7 +108,11 @@ export function AdminNavigation({ tab, role, onChange }: { tab: AdminTab; role: 
           </div>
         ))}
       </nav>
-      <div className="admin-sidebar-session"><span /><div><b>Session active</b><small>Authorized administrator</small></div></div>
+      <div className="admin-sidebar-session">
+        <span />
+        <div><b>Session active</b><small>Authorized administrator</small></div>
+        <button type="button" onClick={onLogout}>Exit admin</button>
+      </div>
       </aside>
     </>
   );

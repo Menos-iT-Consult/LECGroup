@@ -39,7 +39,15 @@ function SocialIcon({ platform }: { platform: SocialPlatformKey }) {
   }
 }
 
-export function Header({ admin = false }: { admin?: boolean }) {
+export function Header({
+  admin = false,
+  menuOpen = false,
+  onMenuToggle
+}: {
+  admin?: boolean;
+  menuOpen?: boolean;
+  onMenuToggle?: () => void;
+}) {
   const [open, setOpen] = useState<boolean>(false);
   const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const isProgramsPage = currentPath === '/programs' || currentPath === '/program';
@@ -54,7 +62,14 @@ export function Header({ admin = false }: { admin?: boolean }) {
             className="h-12 w-auto rounded bg-white px-2 py-1"
           />
         </a>
-        <button aria-label="Toggle navigation" className="grid h-10 w-10 place-items-center rounded-full border border-white/20 md:hidden" onClick={() => setOpen(!open)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
+        <button
+          aria-label={admin ? 'Toggle admin sidebar' : 'Toggle navigation'}
+          aria-expanded={admin ? menuOpen : open}
+          className={`grid h-10 w-10 place-items-center rounded-full border border-white/20 ${admin ? 'admin-header-toggle' : 'md:hidden'}`}
+          onClick={admin && onMenuToggle ? onMenuToggle : () => setOpen(!open)}
+        >
+          {admin ? menuOpen ? <X size={20}/> : <Menu size={20}/> : open ? <X size={20}/> : <Menu size={20}/>}
+        </button>
         <nav className={`${open ? 'flex' : 'hidden'} absolute left-0 top-[72px] z-40 w-full flex-col gap-5 px-5 py-5 md:static md:flex md:w-auto md:flex-row md:items-center md:p-0`}>
           {!admin && <>
             <a href="/" className={navClass(currentPath === '/')} aria-current={currentPath === '/' ? 'page' : undefined}>Home</a>
