@@ -295,6 +295,8 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
 
 function FormBuilderAdmin() {
   const [formKey, setFormKey] = useState<'registration' | 'partner'>('registration');
+  const [targetMode, setTargetMode] = useState<'one' | 'multiple'>('one');
+  const [selectedFormKeys, setSelectedFormKeys] = useState<Array<'registration' | 'partner'>>(['registration']);
   const [fields, setFields] = useState<FormQuestion[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -309,7 +311,9 @@ function FormBuilderAdmin() {
     catch (err: unknown) { setError(errorMessage(err)); }
     finally { setLoading(false); }
   };
-  useEffect(() => { void load(formKey); }, [formKey]);
+  useEffect(() => {
+    void load(targetMode === 'one' ? formKey : selectedFormKeys[0]);
+  }, [formKey, targetMode]);
 
   const updateField = (id: string, patch: Partial<FormQuestion>) => {
     setFields(current => current.map(field => field.id === id ? { ...field, ...patch } : field));
@@ -319,12 +323,14 @@ function FormBuilderAdmin() {
     setError('');
     setNotice('');
     try {
-      const saved = await api<FormQuestion[]>(`/api/admin/forms/${formKey}`, {
+      const formKeys = targetMode === 'one' ? [formKey] : selectedFormKeys;
+      const saved = await api<Record<string, FormQuestion[]>>('/api/admin/forms', {
         method: 'PUT',
-        body: JSON.stringify({ fields })
+        body: JSON.stringify({ form_keys: formKeys, fields })
       });
-      setFields(saved);
-      setNotice('Form questions saved.');
+      setFields(saved[formKeys[0]]);
+      const names = formKeys.map(key => key === 'registration' ? 'Program registration' : 'Partner / sponsorship inquiry');
+      setNotice(`Form questions saved for ${names.join(' and ')}.`);
     } catch (err: unknown) { setError(errorMessage(err)); }
     finally { setSaving(false); }
   };
@@ -336,15 +342,53 @@ function FormBuilderAdmin() {
     options: []
   }]);
 
+  const toggleTarget = (key: 'registration' | 'partner') => {
+    setSelectedFormKeys(current => current.includes(key)
+      ? current.filter(item => item !== key)
+      : [...current, key]);
+  };
+
   return (
     <section className="mt-5 grid gap-4">
       <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div><h2 className="text-xl font-black">Form Builder</h2><p className="mt-1 text-sm text-slate-500">Choose what to ask and which answer format to use.</p></div>
-        <select className="input max-w-sm" value={formKey} onChange={event => setFormKey(event.target.value as 'registration' | 'partner')}>
-          <option value="registration">Program registration</option>
-          <option value="partner">Partner / sponsorship inquiry</option>
-        </select>
+        <div className="grid gap-3 sm:min-w-72">
+          <label className="grid gap-1 text-sm font-bold">Apply to
+            <select className="input" value={targetMode} onChange={event => {
+              const mode = event.target.value as 'one' | 'multiple';
+              setTargetMode(mode);
+              if (mode === 'multiple') setSelectedFormKeys([formKey]);
+            }}>
+              <option value="one">One form</option>
+              <option value="multiple">Multiple forms</option>
+            </select>
+          </label>
+          {targetMode === 'one' ? (
+            <label className="grid gap-1 text-sm font-bold">Form
+              <select className="input" value={formKey} onChange={event => setFormKey(event.target.value as 'registration' | 'partner')}>
+                <option value="registration">Program registration</option>
+                <option value="partner">Partner / sponsorship inquiry</option>
+              </select>
+            </label>
+          ) : (
+            <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={selectedFormKeys.includes('registration')} onChange={() => toggleTarget('registration')} />
+                Program registration
+              </label>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={selectedFormKeys.includes('partner')} onChange={() => toggleTarget('partner')} />
+                Partner / sponsorship inquiry
+              </label>
+            </div>
+          )}
+        </div>
       </div>
+      {targetMode === 'multiple' && (
+        <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+          Saving will replace the questions in every selected form with the fields shown below.
+        </div>
+      )}
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
       {notice && <div className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{notice}</div>}
       {loading ? <div className="card p-6 text-slate-500">Loading form questions...</div> : (
@@ -371,7 +415,9 @@ function FormBuilderAdmin() {
           ))}
           <div className="flex flex-wrap gap-3">
             <button type="button" className="btn btn-outline" onClick={addField}>Add question</button>
-            <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>{saving ? 'Saving...' : 'Save form questions'}</button>
+            <button type="button" className="btn btn-primary" disabled={saving || (targetMode === 'multiple' && selectedFormKeys.length === 0)} onClick={() => void save()}>
+              {saving ? 'Saving...' : targetMode === 'multiple' ? `Save to ${selectedFormKeys.length} form${selectedFormKeys.length === 1 ? '' : 's'}` : 'Save form questions'}
+            </button>
           </div>
         </>
       )}

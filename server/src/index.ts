@@ -279,25 +279,70 @@ app.get('/api/forms/:formKey', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const formKeySchema = z.enum(['registration','partner']);
+
+function validateFormFields(fieldsValue: unknown): Array<z.infer<typeof formQuestionSchema>> {
+  const fields = z.array(formQuestionSchema).max(30).parse(fieldsValue);
+  const ids = fields.map(field => field.id);
+  if (new Set(ids).size !== ids.length) throw new FormAnswerError('Question IDs must be unique');
+  if (fields.some(field => new Set(field.options).size !== field.options.length)) {
+    throw new FormAnswerError('Answer choices must be unique within each question');
+  }
+  if (fields.some(field => ['single_choice','multiple_choice','dropdown'].includes(field.type) && field.options.length === 0)) {
+    throw new FormAnswerError('Choice questions must have at least one answer option');
+  }
+  return fields;
+}
+
+async function saveFormDefinitions(
+  keys: Array<z.infer<typeof formKeySchema>>,
+  fieldsValue: unknown
+): Promise<Record<string, Array<z.infer<typeof formQuestionSchema>>>> {
+  const fields = validateFormFields(fieldsValue);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const saved: Record<string, Array<z.infer<typeof formQuestionSchema>>> = {};
+    for (const key of keys) {
+      const { rows } = await client.query(
+        `INSERT INTO form_definitions (form_key,fields,updated_at) VALUES ($1,$2::jsonb,NOW())
+         ON CONFLICT (form_key) DO UPDATE SET fields=EXCLUDED.fields,updated_at=NOW() RETURNING fields`,
+        [key,JSON.stringify(fields)]
+      );
+      saved[key] = rows[0].fields;
+      await client.query(
+        `INSERT INTO audit_logs (action,entity_type,details) VALUES ('form.updated','form',$1)`,
+        [JSON.stringify({ form_key: key, field_count: fields.length })]
+      );
+    }
+    await client.query('COMMIT');
+    return saved;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 app.put('/api/admin/forms/:formKey', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
-    const key = z.enum(['registration','partner']).parse(req.params.formKey);
-    const fields = z.array(formQuestionSchema).max(30).parse(req.body.fields);
-    const ids = fields.map(field => field.id);
-    if (new Set(ids).size !== ids.length) return res.status(400).json({ error: 'Question IDs must be unique' });
-    if (fields.some(field => new Set(field.options).size !== field.options.length)) {
-      return res.status(400).json({ error: 'Answer choices must be unique within each question' });
+    const key = formKeySchema.parse(req.params.formKey);
+    const saved = await saveFormDefinitions([key], req.body.fields);
+    res.json(saved[key]);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/forms', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const data = z.object({
+      form_keys: z.array(formKeySchema).min(1).max(2)
+    }).parse(req.body);
+    if (new Set(data.form_keys).size !== data.form_keys.length) {
+      return res.status(400).json({ error: 'Form targets must be unique' });
     }
-    if (fields.some(field => ['single_choice','multiple_choice','dropdown'].includes(field.type) && field.options.length === 0)) {
-      return res.status(400).json({ error: 'Choice questions must have at least one answer option' });
-    }
-    const { rows } = await pool.query(
-      `INSERT INTO form_definitions (form_key,fields,updated_at) VALUES ($1,$2::jsonb,NOW())
-       ON CONFLICT (form_key) DO UPDATE SET fields=EXCLUDED.fields,updated_at=NOW() RETURNING fields`,
-      [key,JSON.stringify(fields)]
-    );
-    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('form.updated','form',$1)`, [JSON.stringify({ form_key: key, field_count: fields.length })]);
-    res.json(rows[0].fields);
+    const saved = await saveFormDefinitions(data.form_keys, req.body.fields);
+    res.json(saved);
   } catch (error) { next(error); }
 });
 

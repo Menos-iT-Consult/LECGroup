@@ -219,7 +219,12 @@ h1, h2, h3, .display-font {
 .impact-stat:nth-child(n+3) { border-bottom: 0; }
 .program-card {
   overflow: hidden;
+  cursor: pointer;
   transition: transform .22s, box-shadow .22s;
+}
+.program-card:focus-visible {
+  outline: 3px solid #2e775d;
+  outline-offset: 3px;
 }
 .program-card:hover {
   transform: translateY(-5px);

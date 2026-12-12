@@ -582,7 +582,23 @@ export function PublicPortal() {
             const remaining = Number(program.remaining_seats || 0);
             const percent = program.capacity ? Math.max(8, Math.min(100, ((program.capacity - remaining) / program.capacity) * 100)) : 0;
             return (
-              <article key={program.id} className="card program-card">
+              <article
+                key={program.id}
+                className="card program-card"
+                role="link"
+                tabIndex={0}
+                aria-label={`View details for ${program.title}`}
+                onClick={event => {
+                  if ((event.target as HTMLElement).closest('a, button')) return;
+                  window.location.href = `/program/?slug=${encodeURIComponent(program.slug)}`;
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    window.location.href = `/program/?slug=${encodeURIComponent(program.slug)}`;
+                  }
+                }}
+              >
                 <div
                   className="program-art p-5 text-white"
                   style={{
@@ -597,7 +613,7 @@ export function PublicPortal() {
                   <p className="min-h-12 text-sm text-slate-600">{program.description}</p>
                   <div className="mt-5"><div className="mb-2 flex justify-between text-xs font-bold"><span>{remaining} seats remaining</span><span className={program.is_paid ? 'text-amber-600' : 'text-emerald-700'}>{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${percent}%` }} /></div></div>
                   <div className="mt-5 grid grid-cols-2 gap-2">
-                    <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline px-3">View Details</a>
+                    <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline px-3">Volunteer</a>
                     <button onClick={() => setSelected(program)} className="btn btn-primary px-3">Register <ArrowRight size={17}/></button>
                   </div>
                   {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">
@@ -667,7 +683,23 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
               const remaining = Number(program.remaining_seats || 0);
               const percent = program.capacity ? Math.max(8, Math.min(100, ((program.capacity - remaining) / program.capacity) * 100)) : 0;
               return (
-                <article key={program.id} className="card program-card">
+                <article
+                  key={program.id}
+                  className="card program-card"
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`View details for ${program.title}`}
+                  onClick={event => {
+                    if ((event.target as HTMLElement).closest('a, button')) return;
+                    window.location.href = `/program/?slug=${encodeURIComponent(program.slug)}`;
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      window.location.href = `/program/?slug=${encodeURIComponent(program.slug)}`;
+                    }
+                  }}
+                >
                   <div
                     className="program-art p-5 text-white"
                     style={{ backgroundImage: `linear-gradient(180deg, rgba(11,42,32,.08), rgba(11,42,32,.9)), url("${program.banner_url || (masterclasses ? '/images/campus-impact.png' : '/images/summit-2026.png')}")` }}
@@ -689,7 +721,7 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
                       <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${percent}%` }} /></div>
                     </div>
                     <div className="mt-5 grid grid-cols-2 gap-2">
-                      <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline px-3">View Details</a>
+                      <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline px-3">Volunteer</a>
                       <button onClick={() => setSelected(program)} className="btn btn-primary px-3">Register <ArrowRight size={17}/></button>
                     </div>
                     {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">
