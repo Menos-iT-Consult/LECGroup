@@ -70,7 +70,7 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
       {!masterclasses && <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="programs" />}
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && <VolunteerModal program={volunteerProgram} onClose={() => setVolunteerProgram(null)} />}
+      {volunteerProgram && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

@@ -29,7 +29,37 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(morgan('dev'));
 
+const htmlEscape = (value: string): string => {
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '"': '&quot;',
+    "'": '&#39;',
+    '<': '&lt;',
+    '>': '&gt;'
+  };
+  return value.replace(/[&"'<>]/g, character => entities[character]);
+};
+
 const ticketCode = (): string => `SAS-2027-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+const slugifyProgramName = (name: string): string =>
+  name.normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'program';
+
+async function uniqueProgramSlug(name: string, excludeId?: string): Promise<string> {
+  const baseSlug = slugifyProgramName(name);
+  for (let suffix = 1; ; suffix += 1) {
+    const slug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+    const existing = excludeId
+      ? await pool.query('SELECT 1 FROM programs WHERE slug=$1 AND id<>$2 LIMIT 1', [slug,excludeId])
+      : await pool.query('SELECT 1 FROM programs WHERE slug=$1 LIMIT 1', [slug]);
+    if (!existing.rows.length) return slug;
+  }
+}
+
 const normalizePhone = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
   if (digits.startsWith('233')) return `0${digits.slice(3)}`;
@@ -119,6 +149,28 @@ async function sendTrackedEmail(
   return status;
 }
 
+async function sendVolunteerPaymentConfirmation(application: {
+  program_id: string;
+  program_title: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  amount_due_ghs: string | number;
+}): Promise<void> {
+  const amount = `GHS ${Number(application.amount_due_ghs).toFixed(2)}`;
+  await sendTrackedEmail(
+    application.email,
+    `Volunteer fee payment confirmed · ${application.program_title}`,
+    `Hello ${application.full_name},\n\nYour volunteer application fee of ${amount} for ${application.program_title} has been confirmed. Your application is now ready for review. The volunteer application fee is non-refundable.`
+  );
+  await sendTrackedSms(
+    application.phone,
+    `Your volunteer application fee of ${amount} for ${application.program_title} is confirmed and your application is ready for review.`,
+    'volunteer_payment_confirmed',
+    application.program_id
+  );
+}
+
 async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE', name = 'Administrator'): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -134,7 +186,7 @@ async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FIN
   const setupUrl = `${baseUrl}/admin/?set-password=${encodeURIComponent(token)}`;
   return sendTrackedEmail(
     email,
-    `Create your Success Africa ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} password`,
+    `Create your LEC Group ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} password`,
     `Hello ${name},\n\nYour ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} account has been approved. Create your own password using this secure link:\n\n${setupUrl}\n\nThis link expires in 48 hours. If you did not expect this invitation, you can ignore this email.`
   );
 }
@@ -373,6 +425,64 @@ app.get('/api/programs', async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/share/program/:slug', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query<ProgramRecord>(
+      'SELECT * FROM programs WHERE slug=$1 LIMIT 1',
+      [req.params.slug]
+    );
+    if (!rows.length) return res.status(404).type('text').send('Program not found');
+
+    const program = rows[0];
+    const siteUrl = new URL(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').origin;
+    const programUrl = new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString();
+    const fallbackImageUrl = new URL('/images/LEC-logo.png', siteUrl).toString();
+    let imageUrl = fallbackImageUrl;
+    if (program.banner_url) {
+      const candidateImageUrl = new URL(program.banner_url, siteUrl);
+      if (candidateImageUrl.protocol === 'http:' || candidateImageUrl.protocol === 'https:') {
+        imageUrl = candidateImageUrl.toString();
+      }
+    }
+
+    const title = `${program.title} | LEC Group`;
+    const description = (program.description?.replace(/\s+/g, ' ').trim()
+      || `${program.type === 'SUMMIT' ? 'Success Africa Summit' : 'LEC Masterclass'} by LEC Group.`)
+      .slice(0, 300);
+    const safeTitle = htmlEscape(title);
+    const safeDescription = htmlEscape(description);
+    const safeProgramUrl = htmlEscape(programUrl);
+    const safeImageUrl = htmlEscape(imageUrl);
+
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600');
+    res.type('html').send(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDescription}">
+    <link rel="canonical" href="${safeProgramUrl}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="LEC Group">
+    <meta property="og:title" content="${safeTitle}">
+    <meta property="og:description" content="${safeDescription}">
+    <meta property="og:url" content="${safeProgramUrl}">
+    <meta property="og:image" content="${safeImageUrl}">
+    <meta property="og:image:alt" content="${safeTitle}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${safeTitle}">
+    <meta name="twitter:description" content="${safeDescription}">
+    <meta name="twitter:image" content="${safeImageUrl}">
+    <meta http-equiv="refresh" content="0;url=${safeProgramUrl}">
+  </head>
+  <body>
+    <p>Opening <a href="${safeProgramUrl}">${safeTitle}</a>...</p>
+  </body>
+</html>`);
+  } catch (error) { next(error); }
+});
+
 app.get('/api/programs/:slug', async (req, res, next) => {
   try {
     const { rows } = await pool.query<ProgramRecord & { remaining_seats: string }>(`
@@ -449,41 +559,189 @@ const volunteerApplicationSchema = z.object({
   preferred_role: z.string().trim().min(2).max(120),
   availability: z.string().trim().min(2).max(1000),
   experience: z.string().trim().max(3000).optional().default(''),
-  motivation: z.string().trim().min(10).max(3000)
+  motivation: z.string().trim().min(10).max(3000),
+  payment_method: z.enum(['MOMO_API','MOMO_FALLBACK']).optional(),
+  momo_transaction_id: z.string().trim().min(1).max(200).optional()
 });
 
 app.post('/api/volunteer-applications', async (req, res, next) => {
   try {
     const data = volunteerApplicationSchema.parse(req.body);
-    const program = await pool.query<{ id: string; title: string }>(
-      `SELECT id,title FROM programs WHERE id=$1 AND status <> 'DRAFT'`,
+    const program = await pool.query<{
+      id: string;
+      title: string;
+      volunteer_fee_enabled: boolean;
+      volunteer_fee_ghs: string;
+    }>(
+      `SELECT id,title,volunteer_fee_enabled,volunteer_fee_ghs FROM programs WHERE id=$1 AND status <> 'DRAFT'`,
       [data.program_id]
     );
     if (!program.rows.length) return res.status(404).json({ error: 'Program not found' });
 
+    const fee = program.rows[0].volunteer_fee_enabled ? Number(program.rows[0].volunteer_fee_ghs) : 0;
+    if (program.rows[0].volunteer_fee_enabled && fee <= 0) {
+      return res.status(400).json({ error: 'The volunteer fee is not configured correctly for this program' });
+    }
+
+    let paymentMethod: 'FREE' | 'MOMO_API' | 'MOMO_FALLBACK' = 'FREE';
+    let paymentStatus: 'FREE' | 'PENDING_API' | 'PENDING_VERIFY' = 'FREE';
+    let transactionId: string | null = null;
+    const payerPhone = normalizePhone(data.phone);
+    if (fee > 0) {
+      if (!data.payment_method) return res.status(400).json({ error: 'Choose a volunteer application payment method' });
+      const { rows: settingsRows } = await pool.query<{ momo_api_enabled: boolean; fallback_enabled: boolean }>(
+        'SELECT momo_api_enabled,fallback_enabled FROM platform_settings WHERE id=1'
+      );
+      paymentMethod = data.payment_method;
+      if (paymentMethod === 'MOMO_API') {
+        if (!settingsRows[0]?.momo_api_enabled) return res.status(400).json({ error: 'Instant MoMo is currently unavailable' });
+        paymentStatus = 'PENDING_API';
+      } else {
+        if (!settingsRows[0]?.fallback_enabled) return res.status(400).json({ error: 'Manual transfer is currently unavailable' });
+        if (!data.momo_transaction_id) return res.status(400).json({ error: 'MoMo Transaction ID is required for manual payment' });
+        paymentStatus = 'PENDING_VERIFY';
+        transactionId = data.momo_transaction_id;
+      }
+    }
+
     const inserted = await pool.query<{ id: string }>(
       `INSERT INTO volunteer_applications
-       (program_id,full_name,email,phone,preferred_role,availability,experience,motivation)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       (program_id,full_name,email,phone,preferred_role,availability,experience,motivation,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_due_ghs)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        ON CONFLICT (program_id,email) DO NOTHING
        RETURNING id`,
-      [data.program_id,data.full_name,data.email,data.phone,data.preferred_role,data.availability,data.experience,data.motivation]
+      [data.program_id,data.full_name,data.email,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee]
     );
-    if (!inserted.rows.length) {
-      return res.status(409).json({ error: 'You have already applied to volunteer for this program.' });
+    let applicationId = inserted.rows[0]?.id;
+    let isNewApplication = Boolean(applicationId);
+    if (!applicationId) {
+      const { rows: existingRows } = await pool.query<{
+        id: string;
+        status: string;
+        payment_status: string;
+        payment_method: string;
+        phone: string;
+        amount_due_ghs: string;
+      }>(
+        `SELECT id,status,payment_status,payment_method,phone,amount_due_ghs
+         FROM volunteer_applications WHERE program_id=$1 AND email=$2`,
+        [data.program_id,data.email]
+      );
+      const existing = existingRows[0];
+      if (!existing || existing.status === 'DECLINED' || existing.phone !== payerPhone) {
+        return res.status(409).json({ error: 'You have already applied to volunteer for this program.' });
+      }
+      if (['PENDING_API','PENDING_VERIFY'].includes(existing.payment_status)) {
+        return res.status(200).json({
+          id: existing.id,
+          payment_method: existing.payment_method,
+          payment_status: existing.payment_status,
+          amount_due_ghs: existing.amount_due_ghs,
+          amount_paid_ghs: 0
+        });
+      }
+      if (existing.payment_status !== 'FAILED') {
+        return res.status(409).json({ error: 'You have already applied to volunteer for this program.' });
+      }
+      const { rows: retriedRows } = await pool.query<{ id: string }>(
+        `UPDATE volunteer_applications SET
+           full_name=$1,phone=$2,preferred_role=$3,availability=$4,experience=$5,motivation=$6,
+           payment_method=$7,payment_status=$8,momo_reference_id=$9,payer_momo_number=$10,
+           amount_due_ghs=$11,amount_paid_ghs=0
+         WHERE id=$12 AND status<>'DECLINED' AND payment_status='FAILED'
+         RETURNING id`,
+        [data.full_name,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,existing.id]
+      );
+      if (!retriedRows.length) return res.status(409).json({ error: 'This application payment has changed. Please refresh and try again.' });
+      applicationId = retriedRows[0].id;
     }
 
     await pool.query(
       `INSERT INTO audit_logs (action,entity_type,entity_id,details)
-       VALUES ('volunteer.application_submitted','volunteer_application',$1,$2)`,
-      [inserted.rows[0].id,JSON.stringify({ program_id: data.program_id, email: data.email })]
+       VALUES ($1,'volunteer_application',$2,$3)`,
+      [isNewApplication ? 'volunteer.application_submitted' : 'volunteer.payment_retried',applicationId,JSON.stringify({ program_id: data.program_id, email: data.email, payment_status: paymentStatus })]
     );
+
+    if (paymentStatus === 'PENDING_API') {
+      let referenceId: string;
+      try {
+        referenceId = await requestToPay({
+          phone: payerPhone,
+          amount: fee,
+          externalId: crypto.randomUUID(),
+          payerMessage: 'LEC Group volunteer application',
+          payeeNote: program.rows[0].title
+        });
+      } catch (error) {
+        await pool.query(`UPDATE volunteer_applications SET payment_status='FAILED' WHERE id=$1 AND payment_status='PENDING_API'`, [applicationId]);
+        throw error;
+      }
+      await pool.query('UPDATE volunteer_applications SET momo_reference_id=$1 WHERE id=$2 AND payment_status=$3', [referenceId,applicationId,paymentStatus]);
+    }
+
+    const paymentNotice = paymentStatus === 'FREE'
+      ? 'No application fee is due.'
+      : paymentStatus === 'PENDING_API'
+        ? `A MoMo payment prompt for GHS ${fee.toFixed(2)} has been sent to your phone.`
+        : `Your GHS ${fee.toFixed(2)} transfer is awaiting verification.`;
     await sendTrackedEmail(
       data.email,
       `Volunteer application received · ${program.rows[0].title}`,
-      `Hello ${data.full_name},\n\nWe have received your application to volunteer for ${program.rows[0].title}. Our team will review it and email you with an update.\n\nThank you for supporting Success Africa Summit.`
+      `Hello ${data.full_name},\n\nWe have received your application to volunteer for ${program.rows[0].title}. ${paymentNotice} ${fee > 0 ? 'The application fee is non-refundable. ' : ''}Our team will review your application after any required payment is confirmed.\n\nThank you for supporting LEC Group.`
     );
-    res.status(201).json({ ok: true });
+    res.status(isNewApplication ? 201 : 200).json({
+      id: applicationId,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      amount_due_ghs: fee,
+      amount_paid_ghs: 0
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/volunteer-applications/:id/payment-status', async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await pool.query<{
+      id: string;
+      program_id: string;
+      program_title: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      payment_status: string;
+      momo_reference_id: string | null;
+      amount_due_ghs: string;
+    }>(
+      `SELECT v.id,v.program_id,p.title AS program_title,v.full_name,v.email,v.phone,
+              v.payment_status,v.momo_reference_id,v.amount_due_ghs
+       FROM volunteer_applications v JOIN programs p ON p.id=v.program_id WHERE v.id=$1`,
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Volunteer application not found' });
+    const application = rows[0];
+    if (application.payment_status !== 'PENDING_API') {
+      return res.json({ status: application.payment_status, amount_due_ghs: application.amount_due_ghs });
+    }
+    if (!application.momo_reference_id) return res.status(409).json({ error: 'MoMo reference is unavailable' });
+
+    const momo = await getRequestToPayStatus(application.momo_reference_id);
+    if (momo.status === 'SUCCESSFUL') {
+      const { rows: paidRows } = await pool.query<{ id: string }>(
+        `UPDATE volunteer_applications
+         SET payment_status='PAID',amount_paid_ghs=amount_due_ghs
+         WHERE id=$1 AND payment_status='PENDING_API'
+         RETURNING id`,
+        [application.id]
+      );
+      if (paidRows.length) await sendVolunteerPaymentConfirmation(application);
+      return res.json({ status: 'PAID', amount_due_ghs: application.amount_due_ghs });
+    }
+    if (momo.status === 'FAILED') {
+      await pool.query(`UPDATE volunteer_applications SET payment_status='FAILED' WHERE id=$1 AND payment_status='PENDING_API'`, [application.id]);
+      return res.json({ status: 'FAILED', amount_due_ghs: application.amount_due_ghs });
+    }
+    res.json({ status: 'PENDING_API', amount_due_ghs: application.amount_due_ghs });
   } catch (error) { next(error); }
 });
 
@@ -796,7 +1054,7 @@ app.post('/api/admin/set-password', async (req, res, next) => {
   try {
     const data = z.object({
       token: z.string().trim().min(32),
-      password: z.string().min(12, 'Password must be at least 12 characters')
+      password: z.string().min(8, 'Password must be at least 8 characters')
     }).parse(req.body);
     const tokenHash = crypto.createHash('sha256').update(data.token).digest('hex');
     const { rows } = await pool.query<{ email: string }>(
@@ -826,7 +1084,7 @@ app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
   try {
     const data = z.object({
       current_password: z.string().min(1),
-      new_password: z.string().min(12, 'New password must be at least 12 characters')
+      new_password: z.string().min(8, 'New password must be at least 8 characters')
     }).parse(req.body);
     const adminPayload = req.admin as import('jsonwebtoken').JwtPayload;
     const email = typeof adminPayload.email === 'string' ? adminPayload.email : '';
@@ -855,10 +1113,17 @@ app.get('/api/admin/dashboard', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
   try {
     const [total, revenue, pending, checked, programs, daily] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int count FROM registrations`),
-      pool.query(`SELECT COALESCE(SUM(amount_paid_ghs),0)::numeric revenue FROM registrations WHERE payment_status='PAID'`),
-      pool.query(`SELECT COUNT(*)::int count FROM registrations WHERE payment_status='PENDING_VERIFY'`),
+      pool.query(`SELECT
+        COALESCE((SELECT SUM(amount_paid_ghs) FROM registrations WHERE payment_status='PAID'),0)
+        + COALESCE((SELECT SUM(amount_paid_ghs) FROM volunteer_applications WHERE payment_status='PAID'),0) AS revenue`),
+      pool.query(`SELECT
+        (SELECT COUNT(*)::int FROM registrations WHERE payment_status='PENDING_VERIFY')
+        + (SELECT COUNT(*)::int FROM volunteer_applications WHERE payment_status='PENDING_VERIFY') AS count`),
       pool.query(`SELECT COUNT(*)::int count FROM registrations WHERE checked_in=true`),
-      pool.query(`SELECT p.title,p.type,p.capacity,COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY'))::int total,COUNT(r.id) FILTER (WHERE r.checked_in)::int checked_in,COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)::numeric paid_revenue FROM programs p LEFT JOIN registrations r ON r.program_id=p.id GROUP BY p.id,p.title,p.type,p.capacity ORDER BY p.created_at DESC`),
+      pool.query(`SELECT p.title,p.type,p.capacity,COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY'))::int total,COUNT(r.id) FILTER (WHERE r.checked_in)::int checked_in,
+        COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)
+        + COALESCE((SELECT SUM(v.amount_paid_ghs) FROM volunteer_applications v WHERE v.program_id=p.id AND v.payment_status='PAID'),0) AS paid_revenue
+        FROM programs p LEFT JOIN registrations r ON r.program_id=p.id GROUP BY p.id,p.title,p.type,p.capacity ORDER BY p.created_at DESC`),
       pool.query(`SELECT TO_CHAR(day,'YYYY-MM-DD') AS date,COUNT(r.id)::int AS count
         FROM generate_series(CURRENT_DATE - 13,CURRENT_DATE,INTERVAL '1 day') AS day
         LEFT JOIN registrations r ON r.created_at >= day AND r.created_at < day + INTERVAL '1 day'
@@ -890,7 +1155,11 @@ app.get('/api/admin/inbox', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_AD
       SELECT 'payment' AS type,id,full_name AS title,'Payment verification required' AS detail,created_at
       FROM registrations WHERE payment_status='PENDING_VERIFY'
       UNION ALL
-      SELECT 'volunteer',id,full_name,'Volunteer application awaiting review',created_at
+      SELECT 'volunteer',id,full_name,
+        CASE WHEN payment_status='PENDING_VERIFY' THEN 'Volunteer payment pending verification'
+             WHEN payment_status='PENDING_API' THEN 'Volunteer payment processing'
+             ELSE 'Volunteer application awaiting review' END AS detail,
+        created_at
       FROM volunteer_applications WHERE status IN ('NEW','REVIEWING')
       UNION ALL
       SELECT 'refund',id,reason,'Refund request awaiting review',created_at
@@ -938,13 +1207,16 @@ app.get('/api/admin/reports', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'
   try {
     const [registrations, revenue, volunteers, partners, refunds, programs] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int count FROM registrations`),
-      pool.query(`SELECT COALESCE(SUM(amount_paid_ghs),0)::numeric amount FROM registrations WHERE payment_status='PAID'`),
+      pool.query(`SELECT
+        COALESCE((SELECT SUM(amount_paid_ghs) FROM registrations WHERE payment_status='PAID'),0)
+        + COALESCE((SELECT SUM(amount_paid_ghs) FROM volunteer_applications WHERE payment_status='PAID'),0) AS amount`),
       pool.query(`SELECT COUNT(*)::int count FROM volunteer_applications`),
       pool.query(`SELECT COUNT(*)::int count FROM partner_inquiries`),
       pool.query(`SELECT COUNT(*)::int count FROM refund_requests`),
       pool.query(`
         SELECT p.title,COUNT(r.id)::int registrations,
-          COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)::numeric revenue
+          COALESCE(SUM(r.amount_paid_ghs) FILTER (WHERE r.payment_status='PAID'),0)
+          + COALESCE((SELECT SUM(v.amount_paid_ghs) FROM volunteer_applications v WHERE v.program_id=p.id AND v.payment_status='PAID'),0) AS revenue
         FROM programs p LEFT JOIN registrations r ON r.program_id=p.id
         GROUP BY p.id,p.title ORDER BY p.created_at DESC`)
     ]);
@@ -954,7 +1226,7 @@ app.get('/api/admin/reports', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'
       volunteers: volunteers.rows[0].count,
       partners: partners.rows[0].count,
       refunds: refunds.rows[0].count,
-      programs: programs.rows
+      programs: programs.rows.map(row => ({ ...row, revenue: Number(row.revenue) }))
     });
   } catch (error) { next(error); }
 });
@@ -1014,6 +1286,75 @@ app.get('/api/admin/volunteer-applications', requireAdmin, requireRoles('SUPER_A
   } catch (error) { next(error); }
 });
 
+app.patch('/api/admin/volunteer-applications/:id/verify-payment', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await pool.query<{
+      id: string;
+      program_id: string;
+      program_title: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      amount_due_ghs: string;
+    }>(
+      `UPDATE volunteer_applications v
+       SET payment_status='PAID',amount_paid_ghs=v.amount_due_ghs
+       FROM programs p
+       WHERE v.program_id=p.id AND v.id=$1 AND v.payment_status='PENDING_VERIFY'
+       RETURNING v.id,v.program_id,p.title AS program_title,v.full_name,v.email,v.phone,v.amount_due_ghs`,
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Pending volunteer payment not found' });
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details)
+       VALUES ('volunteer.payment_verified','volunteer_application',$1,$2)`,
+      [id,JSON.stringify({ amount_paid_ghs: rows[0].amount_due_ghs })]
+    );
+    await sendVolunteerPaymentConfirmation(rows[0]);
+    res.json({ ok: true, payment_status: 'PAID', amount_paid_ghs: rows[0].amount_due_ghs });
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/volunteer-applications/:id/reject-payment', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await pool.query<{
+      id: string;
+      program_id: string;
+      program_title: string;
+      full_name: string;
+      email: string;
+      phone: string;
+    }>(
+      `UPDATE volunteer_applications v
+       SET payment_status='FAILED'
+       FROM programs p
+       WHERE v.program_id=p.id AND v.id=$1 AND v.payment_status='PENDING_VERIFY'
+       RETURNING v.id,v.program_id,p.title AS program_title,v.full_name,v.email,v.phone`,
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Pending volunteer payment not found' });
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id)
+       VALUES ('volunteer.payment_rejected','volunteer_application',$1)`,
+      [id]
+    );
+    await sendTrackedEmail(
+      rows[0].email,
+      `Volunteer payment could not be verified · ${rows[0].program_title}`,
+      `Hello ${rows[0].full_name},\n\nWe could not verify the MoMo transfer for your volunteer application to ${rows[0].program_title}. Please resubmit your application with the correct transaction ID or contact the program team for help. No payment has been recorded as received.`
+    );
+    await sendTrackedSms(
+      rows[0].phone,
+      `We could not verify your volunteer fee transfer for ${rows[0].program_title}. Please reapply with the correct transaction ID.`,
+      'volunteer_payment_rejected',
+      rows[0].program_id
+    );
+    res.json({ ok: true, payment_status: 'FAILED' });
+  } catch (error) { next(error); }
+});
+
 app.patch('/api/admin/volunteer-applications/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const id = z.string().uuid().parse(req.params.id);
@@ -1027,13 +1368,21 @@ app.patch('/api/admin/volunteer-applications/:id', requireAdmin, requireRoles('S
       phone: string;
       full_name: string;
       program_title: string;
+      payment_status: string;
+      amount_paid_ghs: string;
     }>(
-      `SELECT v.status,v.email,v.phone,v.full_name,p.title AS program_title
+      `SELECT v.status,v.payment_status,v.amount_paid_ghs,v.email,v.phone,v.full_name,p.title AS program_title
        FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
        WHERE v.id=$1`,
       [id]
     );
     if (!previousRows.length) return res.status(404).json({ error: 'Volunteer application not found' });
+    if (['PENDING_API','PENDING_VERIFY'].includes(previousRows[0].payment_status) && data.status !== 'NEW') {
+      return res.status(409).json({ error: 'Wait for volunteer payment to finish before changing the application status' });
+    }
+    if (['REVIEWING','APPROVED'].includes(data.status) && !['FREE','PAID'].includes(previousRows[0].payment_status)) {
+      return res.status(409).json({ error: 'Volunteer payment must be confirmed before reviewing or approving this application' });
+    }
 
     const { rows } = await pool.query(
       `UPDATE volunteer_applications SET status=$1,admin_notes=$2 WHERE id=$3 RETURNING *`,
@@ -1063,7 +1412,7 @@ app.patch('/api/admin/volunteer-applications/:id', requireAdmin, requireRoles('S
       await sendTrackedEmail(
         previousRows[0].email,
         `Volunteer application update · ${previousRows[0].program_title}`,
-        `Hello ${previousRows[0].full_name},\n\nThank you for applying to volunteer for ${previousRows[0].program_title}. We are unable to offer you a volunteer position for this program at this time.\n\nWe appreciate your interest in Success Africa Summit.`
+        `Hello ${previousRows[0].full_name},\n\nThank you for applying to volunteer for ${previousRows[0].program_title}. We are unable to offer you a volunteer position for this program at this time. ${Number(previousRows[0].amount_paid_ghs) > 0 ? 'As stated during application, the volunteer application fee is non-refundable. ' : ''}\n\nWe appreciate your interest in LEC Group.`
       );
       await sendTrackedSms(
         previousRows[0].phone,
@@ -1083,11 +1432,17 @@ app.post('/api/admin/volunteer-applications/bulk', requireAdmin, requireRoles('S
       status: z.enum(['APPROVED','DECLINED'])
     }).parse(req.body);
     const { rows } = await pool.query<{
-      id: string; status: string; email: string; phone: string; full_name: string; program_title: string;
+      id: string; status: string; payment_status: string; amount_paid_ghs: string; email: string; phone: string; full_name: string; program_title: string;
     }>(`
-      SELECT v.id,v.status,v.email,v.phone,v.full_name,p.title AS program_title
+      SELECT v.id,v.status,v.payment_status,v.amount_paid_ghs,v.email,v.phone,v.full_name,p.title AS program_title
       FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
       WHERE v.id=ANY($1::uuid[])`, [data.ids]);
+    if (data.status === 'DECLINED' && rows.some(application => ['PENDING_API','PENDING_VERIFY'].includes(application.payment_status))) {
+      return res.status(409).json({ error: 'Wait for selected volunteer payments to finish before declining applications' });
+    }
+    if (data.status === 'APPROVED' && rows.some(application => !['FREE','PAID'].includes(application.payment_status))) {
+      return res.status(409).json({ error: 'Volunteer payments must be confirmed before approving selected applications' });
+    }
     for (const application of rows) {
       if (application.status === data.status) continue;
       await pool.query(`UPDATE volunteer_applications SET status=$1 WHERE id=$2`, [data.status,application.id]);
@@ -1105,7 +1460,7 @@ app.post('/api/admin/volunteer-applications/bulk', requireAdmin, requireRoles('S
         await inviteAdmin(application.email, 'USHER', application.full_name);
         await sendTrackedSms(application.phone, `Your volunteer application for ${application.program_title} has been approved. Check your email for your usher account setup link.`, 'volunteer_approved');
       } else {
-        await sendTrackedEmail(application.email, `Volunteer application update · ${application.program_title}`, `Hello ${application.full_name},\n\nThank you for applying to volunteer for ${application.program_title}. We are unable to offer you a volunteer position at this time.`);
+        await sendTrackedEmail(application.email, `Volunteer application update · ${application.program_title}`, `Hello ${application.full_name},\n\nThank you for applying to volunteer for ${application.program_title}. We are unable to offer you a volunteer position at this time. ${Number(application.amount_paid_ghs) > 0 ? 'As stated during application, the volunteer application fee is non-refundable. ' : ''}`);
         await sendTrackedSms(application.phone, `Thank you for applying to volunteer for ${application.program_title}. We are unable to offer you a position at this time.`, 'volunteer_declined');
       }
     }
@@ -1131,15 +1486,16 @@ app.get('/api/admin/waiting-list/export', requireAdmin, requireRoles('SUPER_ADMI
 app.get('/api/admin/volunteer-applications/export', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
   try {
     const { rows } = await pool.query(`
-      SELECT v.full_name,v.email,v.phone,v.preferred_role,v.availability,v.experience,v.motivation,v.status,v.created_at,p.title AS program
+      SELECT v.full_name,v.email,v.phone,v.preferred_role,v.availability,v.experience,v.motivation,v.status,
+             v.payment_method,v.payment_status,v.amount_due_ghs,v.amount_paid_ghs,v.momo_reference_id,v.created_at,p.title AS program
       FROM volunteer_applications v JOIN programs p ON p.id=v.program_id
       ORDER BY v.created_at DESC`);
     const escape = (value: unknown) => `"${String(value ?? '').replaceAll('"','""')}"`;
     res.type('text/csv');
     res.attachment('success-africa-volunteers.csv');
-    res.write('Name,Email,Phone,Program,Role,Availability,Experience,Motivation,Status,Applied\n');
+    res.write('Name,Email,Phone,Program,Role,Availability,Experience,Motivation,Status,Payment Method,Payment Status,Fee Due,Amount Paid,MoMo Transaction ID,Applied\n');
     for (const row of rows) {
-      res.write([row.full_name,row.email,row.phone,row.program,row.preferred_role,row.availability,row.experience,row.motivation,row.status,row.created_at].map(escape).join(',') + '\n');
+      res.write([row.full_name,row.email,row.phone,row.program,row.preferred_role,row.availability,row.experience,row.motivation,row.status,row.payment_method,row.payment_status,row.amount_due_ghs,row.amount_paid_ghs,row.momo_reference_id,row.created_at].map(escape).join(',') + '\n');
     }
     res.end();
   } catch (error) { next(error); }
@@ -1148,21 +1504,26 @@ app.get('/api/admin/volunteer-applications/export', requireAdmin, requireRoles('
 app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const s = z.object({
-      title:z.string().min(2), slug:z.string().min(2), type:z.enum(['SUMMIT','MASTERCLASS']),
+      title:z.string().trim().min(2).max(200), type:z.enum(['SUMMIT','MASTERCLASS']),
       category:z.string().optional(), description:z.string().optional(), venue:z.string().optional(),
       city:z.string().optional(), date_display:z.string().optional(), capacity:z.coerce.number().min(1),
       start_date:z.string().datetime({ offset: true }).nullable().optional(),
       end_date:z.string().datetime({ offset: true }).nullable().optional(),
       is_paid:z.boolean().optional(), price_ghs:z.coerce.number().optional(), banner_url:z.string().optional(),
+      volunteer_fee_enabled:z.boolean().optional(), volunteer_fee_ghs:z.coerce.number().min(0).optional(),
       highlights:z.array(z.string()).optional(), status:z.enum(['OPEN','CLOSED','DRAFT']).optional()
     });
     const d = s.parse(req.body);
+    if (d.volunteer_fee_enabled && !(Number(d.volunteer_fee_ghs) > 0)) {
+      return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
+    }
     if (d.end_date && d.start_date && new Date(d.end_date) < new Date(d.start_date)) {
       return res.status(400).json({ error: 'Program end date must be after its start date' });
     }
-    const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,status)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-      [d.title,d.slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
+    const slug = await uniqueProgramSlug(d.title);
+    const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+      [d.title,slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,d.volunteer_fee_enabled||false,d.volunteer_fee_ghs||0,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
 });
@@ -1176,9 +1537,27 @@ app.get('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM
 
 app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
+    const id = z.string().uuid().parse(req.params.id);
     const d = req.body;
-    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date) WHERE id=$16 RETURNING *`,
-      [d.title,d.slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,req.params.id]);
+    const title = d?.title === undefined ? null : z.string().trim().min(2).max(200).parse(d.title);
+    const volunteerFeeEnabled = d?.volunteer_fee_enabled === undefined ? null : z.boolean().parse(d.volunteer_fee_enabled);
+    const volunteerFee = d?.volunteer_fee_ghs === undefined ? null : z.coerce.number().min(0).parse(d.volunteer_fee_ghs);
+    if (volunteerFeeEnabled === true && volunteerFee !== null && volunteerFee <= 0) {
+      return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
+    }
+    if (volunteerFeeEnabled === true && volunteerFee === null) {
+      const { rows: feeRows } = await pool.query<{ volunteer_fee_ghs: string }>(
+        'SELECT volunteer_fee_ghs FROM programs WHERE id=$1',
+        [id]
+      );
+      if (!feeRows.length) return res.status(404).json({ error: 'Program not found' });
+      if (Number(feeRows[0].volunteer_fee_ghs) <= 0) {
+        return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
+      }
+    }
+    const slug = title ? await uniqueProgramSlug(title, id) : null;
+    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date),volunteer_fee_enabled=COALESCE($16,volunteer_fee_enabled),volunteer_fee_ghs=COALESCE($17,volunteer_fee_ghs) WHERE id=$18 RETURNING *`,
+      [title,slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,volunteerFeeEnabled,volunteerFee,id]);
     if (!rows.length) return res.status(404).json({ error: 'Program not found' });
     res.json(rows[0]);
   } catch (error) { next(error); }
@@ -1187,13 +1566,16 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
 app.post('/api/admin/programs/:id/duplicate', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const id = z.string().uuid().parse(req.params.id);
+    const original = await pool.query<ProgramRecord>('SELECT * FROM programs WHERE id=$1', [id]);
+    if (!original.rows.length) return res.status(404).json({ error: 'Program not found' });
+    const title = `${original.rows[0].title} (Copy)`;
+    const slug = await uniqueProgramSlug(title);
     const { rows } = await pool.query<ProgramRecord>(`
       INSERT INTO programs
-        (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,status)
-      SELECT title || ' (Copy)',slug || '-copy',type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,banner_url,highlights,'DRAFT'
+        (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,status)
+      SELECT $2::varchar,$3::varchar,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,'DRAFT'
       FROM programs WHERE id=$1
-      RETURNING *`, [id]);
-    if (!rows.length) return res.status(404).json({ error: 'Program not found' });
+      RETURNING *`, [id,title,slug]);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
 });

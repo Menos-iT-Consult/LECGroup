@@ -27,7 +27,7 @@ export function renderEmailTemplate({
   const safeHeading = escapeHtml(heading);
   const safePreheader = escapeHtml(preheader);
   const fontUrl = `${(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '')}/fonts/chinese-rocks-rg.otf`;
-  const logoUrl = `${(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '')}/images/success-africa-logo.svg`;
+  const logoUrl = `${(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '')}/images/LEC-logo.svg`;
 
   return `<!doctype html>
 <html>
@@ -50,7 +50,7 @@ export function renderEmailTemplate({
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;">
       <tr>
         <td style="background:#12372a;padding:28px 32px;text-align:center;">
-          <img src="${logoUrl}" width="190" alt="Success Africa Summit" style="display:block;width:190px;max-width:100%;height:auto;margin:0 auto;border-radius:8px;background:#ffffff;padding:8px;">
+          <img src="${logoUrl}" width="190" alt="LEC Group" style="display:block;width:190px;max-width:100%;height:auto;margin:0 auto;border-radius:8px;background:#ffffff;padding:8px;">
         </td>
       </tr>
       <tr>
@@ -76,8 +76,8 @@ export function renderEmailTemplate({
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:28px;border-top:1px solid #dde3dc;">
             <tr>
               <td style="padding-top:22px;color:#718078;font-size:12px;line-height:1.6;">
-                Success Africa Summit &amp; LEC Masterclasses<br>
-                Inspiring greatness across Africa.
+                LEC Group<br>
+                Home of Success Africa Summit &amp; LEC Masterclasses.
               </td>
             </tr>
           </table>

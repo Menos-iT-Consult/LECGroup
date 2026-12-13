@@ -27,8 +27,8 @@ export function PolicyPage({ terms = false }: { terms?: boolean }) {
         <h1 className="section-title mt-3">{terms ? 'Terms of Use' : 'Privacy Policy'}</h1>
         <article className="card mt-8 whitespace-pre-wrap p-6 leading-8 text-slate-700">
           {terms
-            ? (metadata.terms || 'By using this website and registering for Success Africa programs, you agree to provide accurate information and follow event rules. Program terms, refunds and cancellation policies may vary by event.')
-            : (metadata.privacy_policy || 'Success Africa collects the information you submit for registration, volunteer applications, partnerships, payment verification and event communication. By registering, you automatically consent to receive event-related SMS messages and Success Africa newsletter updates. Volunteer application details are used to review applications and coordinate program staffing. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the event team.')}
+            ? (metadata.terms || 'By using this website and registering for LEC Group programs, you agree to provide accurate information and follow event rules. Program terms, refunds and cancellation policies may vary by event, including Success Africa Summit.')
+            : (metadata.privacy_policy || 'LEC Group collects the information you submit for registration, volunteer applications, partnerships, payment verification and event communication. By registering, you automatically consent to receive event-related SMS messages and LEC Group updates. Volunteer application details are used to review applications and coordinate program staffing. We protect submitted data and do not sell personal information. You may request access, correction or deletion by contacting the LEC Group team.')}
         </article>
       </main>
       <Footer />

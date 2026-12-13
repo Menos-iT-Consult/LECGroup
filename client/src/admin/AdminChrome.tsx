@@ -29,8 +29,8 @@ export function AdminAuthLayout({
         <div className="admin-auth-card">
           <section className="admin-auth-story">
             <div className="admin-auth-brand">
-              <span className="admin-auth-mark">SA</span>
-              <span>SUCCESS AFRICA<br /><small>SUMMIT &amp; LEC MASTERCLASSES</small></span>
+              <span className="admin-auth-mark">LEC</span>
+              <span>LEC GROUP<br /><small>PROGRAMS &amp; EVENTS</small></span>
             </div>
             <div className="admin-auth-copy">
               <p className="admin-auth-eyebrow">{eyebrow}</p>
@@ -69,7 +69,7 @@ export function AdminAuthLayout({
 export function AdminLoadingScreen({ message }: { message: string }) {
   return (
     <div className="admin-loading-screen">
-      <div className="admin-loading-mark">SA</div>
+      <div className="admin-loading-mark">LEC</div>
       <div className="admin-loading-spinner" />
       <p>{message}</p>
     </div>

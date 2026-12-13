@@ -124,7 +124,7 @@ export function AdminPortal() {
       <AdminAuthLayout
         eyebrow="ADMINISTRATOR ACCESS"
         headline="The work behind the movement."
-        description="A focused workspace for the programs, people and details that bring Success Africa Summit to life."
+        description="A focused workspace for LEC Group programs, people and operations."
         formTitle="Administrator login"
         formDescription="Sign in with your authorized email and password."
         icon={LockKeyhole}
@@ -271,20 +271,20 @@ function SetPasswordForm({ token }: { token: string }) {
       headline="Set your secure password."
       description="Use the invitation link from your email to create your own password."
       formTitle="Create your password"
-      formDescription="Choose a password with at least 12 characters."
+      formDescription="Choose a password with at least 8 characters."
       icon={LockKeyhole}
     >
       {done ? (
         <div className="admin-form-success" role="status">
           <b>Password created.</b>
           <p>You can now sign in with your email and new password.</p>
-          <a className="btn btn-primary mt-4 w-full" href="/admin/">Go to admin login</a>
+          <a className="btn btn-primary mt-4 w-full" href="/admin/">Go to LEC Group team login</a>
         </div>
       ) : (
         <form onSubmit={submit} className="admin-auth-form">
           {error && <div className="admin-form-error" role="alert">{error}</div>}
-          <label><span>New password</span><PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" minLength={12} required /></label>
-          <label><span>Confirm password</span><PasswordInput className="input" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={12} required /></label>
+          <label><span>New password</span><PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
+          <label><span>Confirm password</span><PasswordInput className="input" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></label>
           <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Creating password...' : 'Create password'}</button>
         </form>
       )}
@@ -445,7 +445,6 @@ function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () 
 
   const programData = (form: FormData) => ({
     title: String(form.get('title') ?? ''),
-    slug: String(form.get('slug') ?? ''),
     type: form.get('type') === 'MASTERCLASS' ? 'MASTERCLASS' : 'SUMMIT',
     category: String(form.get('category') ?? ''),
     venue: String(form.get('venue') ?? ''),
@@ -455,6 +454,8 @@ function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () 
     end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
     capacity: Number(form.get('capacity')),
     price_ghs: Number(form.get('price_ghs') || 0),
+    volunteer_fee_enabled: form.has('volunteer_fee_enabled'),
+    volunteer_fee_ghs: Number(form.get('volunteer_fee_ghs') || 0),
     status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
     is_paid: form.get('is_paid') === 'on',
     description: String(form.get('description') ?? ''),
@@ -509,9 +510,8 @@ function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () 
       <input className="input mt-4" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search programs" />
       {error && <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
       {open && (
-        <form onSubmit={submit} className="card mt-4 grid gap-3 p-5 md:grid-cols-2">
+        <form key={editing?.id || 'new-program'} onSubmit={submit} className="card mt-4 grid gap-3 p-5 md:grid-cols-2">
           <input className="input" name="title" defaultValue={editing?.title} placeholder="Program title" required />
-          <input className="input" name="slug" defaultValue={editing?.slug} placeholder="url-slug" required />
           <select className="input" name="type" defaultValue={editing?.type}><option>SUMMIT</option><option>MASTERCLASS</option></select>
           <input className="input" name="category" defaultValue={editing?.category || ''} placeholder="Category" />
           <input className="input" name="venue" defaultValue={editing?.venue || ''} placeholder="Venue" /><input className="input" name="city" defaultValue={editing?.city || ''} placeholder="City" />
@@ -522,12 +522,14 @@ function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () 
           <div className="md:col-span-2"><ImagePicker name="banner_url" label="Program banner" defaultValue={editing?.banner_url || ''} required /></div>
           <select className="input" name="status" defaultValue={editing?.status}><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
           <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program</label>
+          <label className="flex items-center gap-2 p-2 md:col-span-2"><input type="checkbox" name="volunteer_fee_enabled" defaultChecked={editing?.volunteer_fee_enabled === true}/> Require non-refundable volunteer application fee</label>
+          <label className="grid gap-1 text-sm font-bold md:col-span-2">Volunteer application fee (GHS)<input className="input" name="volunteer_fee_ghs" type="number" min="0" step=".01" defaultValue={editing?.volunteer_fee_ghs ?? 0} /><span className="font-normal text-slate-500">The fee applies to each volunteer application for this program. Set an amount above zero when enabling it.</span></label>
           <textarea className="input md:col-span-2" name="description" defaultValue={editing?.description || ''} placeholder="Description" />
           <textarea className="input md:col-span-2" name="highlights" defaultValue={(editing as Program & { highlights?: string[] })?.highlights?.join('\n') || ''} placeholder="Highlights, one per line" />
           <button className="btn btn-primary md:col-span-2" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save Changes' : 'Publish Program'}</button>
         </form>
       )}
-      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{program.type}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
+      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div><div className="text-sm text-slate-500">Volunteer fee: {program.volunteer_fee_enabled ? `GHS ${Number(program.volunteer_fee_ghs || 0).toFixed(2)}` : 'None'}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{program.type}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
     </div>
   );
 }
@@ -823,6 +825,36 @@ function VolunteerApplicationsAdmin() {
     }
   };
 
+  const verifyPayment = async (application: VolunteerApplication) => {
+    setSavingId(application.id);
+    setError('');
+    setNotice('');
+    try {
+      await api(`/api/admin/volunteer-applications/${application.id}/verify-payment`, { method: 'PATCH' });
+      setNotice(`Payment verified for ${application.full_name}.`);
+      await refresh();
+    } catch (verifyError: unknown) {
+      setError(errorMessage(verifyError));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const rejectPayment = async (application: VolunteerApplication) => {
+    setSavingId(application.id);
+    setError('');
+    setNotice('');
+    try {
+      await api(`/api/admin/volunteer-applications/${application.id}/reject-payment`, { method: 'PATCH' });
+      setNotice(`Payment could not be verified for ${application.full_name}; they may retry with a corrected transaction ID.`);
+      await refresh();
+    } catch (rejectError: unknown) {
+      setError(errorMessage(rejectError));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const bulkUpdate = async (status: 'APPROVED' | 'DECLINED') => {
     if (!selectedIds.length) return;
     setSavingId('bulk');
@@ -873,6 +905,12 @@ function VolunteerApplicationsAdmin() {
   const volunteerPageSize = 10;
   const volunteerPageCount = Math.max(1, Math.ceil(visibleRows.length / volunteerPageSize));
   const pagedVolunteerRows = visibleRows.slice((volunteerPage - 1) * volunteerPageSize, volunteerPage * volunteerPageSize);
+  const selectedUnpaid = rows.some(application =>
+    selectedIds.includes(application.id) && !['FREE','PAID'].includes(application.payment_status || 'FREE')
+  );
+  const selectedPaymentPending = rows.some(application =>
+    selectedIds.includes(application.id) && ['PENDING_API','PENDING_VERIFY'].includes(application.payment_status || '')
+  );
 
   return (
     <section className="mt-5 grid gap-4">
@@ -887,8 +925,8 @@ function VolunteerApplicationsAdmin() {
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 p-3">
           <span className="mr-auto text-sm font-bold">{selectedIds.length} selected</span>
-          <button type="button" className="btn btn-primary py-2" disabled={savingId === 'bulk'} onClick={() => void bulkUpdate('APPROVED')}>Approve selected</button>
-          <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === 'bulk'} onClick={() => void bulkUpdate('DECLINED')}>Decline selected</button>
+          <button type="button" className="btn btn-primary py-2" disabled={savingId === 'bulk' || selectedUnpaid} onClick={() => void bulkUpdate('APPROVED')}>Approve selected</button>
+          <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === 'bulk' || selectedPaymentPending} onClick={() => void bulkUpdate('DECLINED')}>Decline selected</button>
         </div>
       )}
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
@@ -913,13 +951,30 @@ function VolunteerApplicationsAdmin() {
             </header>
             <div className="flex flex-wrap items-center gap-2">
               <span className="badge bg-slate-100 text-slate-700">{application.status}</span>
+              <span className={`badge ${application.payment_status === 'PAID' || application.payment_status === 'FREE' || !application.payment_status ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                {application.payment_status === 'PAID'
+                  ? `PAID · GHS ${Number(application.amount_paid_ghs || 0).toFixed(2)}`
+                  : application.payment_status && application.payment_status !== 'FREE'
+                    ? `${application.payment_status} · GHS ${Number(application.amount_due_ghs || 0).toFixed(2)}`
+                    : 'FREE'}
+              </span>
+              {application.payment_status === 'PENDING_VERIFY' && (
+                <>
+                  <button type="button" className="btn btn-gold py-2" disabled={savingId === application.id} onClick={() => void verifyPayment(application)}>
+                    {savingId === application.id ? 'Verifying...' : 'Verify payment'}
+                  </button>
+                  <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === application.id} onClick={() => void rejectPayment(application)}>
+                    Reject transfer
+                  </button>
+                </>
+              )}
               {application.status !== 'APPROVED' && (
-                <button type="button" className="btn btn-primary py-2" disabled={savingId === application.id} onClick={() => void update(application, 'APPROVED')}>
+                <button type="button" className="btn btn-primary py-2" disabled={savingId === application.id || !['FREE','PAID'].includes(application.payment_status || 'FREE')} onClick={() => void update(application, 'APPROVED')}>
                   {savingId === application.id ? 'Saving...' : 'Approve'}
                 </button>
               )}
               {application.status !== 'DECLINED' && (
-                <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === application.id} onClick={() => void update(application, 'DECLINED')}>
+                <button type="button" className="btn btn-outline py-2 text-red-700" disabled={savingId === application.id || ['PENDING_API','PENDING_VERIFY'].includes(application.payment_status || '')} onClick={() => void update(application, 'DECLINED')}>
                   Decline
                 </button>
               )}
@@ -944,6 +999,8 @@ function VolunteerApplicationsAdmin() {
             <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
               <div><dt className="font-bold text-slate-500">Email</dt><dd><a className="hover:underline" href={`mailto:${selected.email}`}>{selected.email}</a></dd></div>
               <div><dt className="font-bold text-slate-500">Phone</dt><dd><a className="hover:underline" href={`tel:${selected.phone}`}>{selected.phone}</a></dd></div>
+              <div><dt className="font-bold text-slate-500">Payment</dt><dd>{selected.payment_status || 'FREE'} · GHS {Number(selected.amount_due_ghs || 0).toFixed(2)} due · GHS {Number(selected.amount_paid_ghs || 0).toFixed(2)} paid</dd></div>
+              {selected.momo_reference_id && <div><dt className="font-bold text-slate-500">MoMo payment reference</dt><dd>{selected.momo_reference_id}</dd></div>}
               <div><dt className="font-bold text-slate-500">Preferred role</dt><dd>{selected.preferred_role}</dd></div>
               <div><dt className="font-bold text-slate-500">Applied</dt><dd>{new Date(selected.created_at).toLocaleString()}</dd></div>
               <div><dt className="font-bold text-slate-500">Availability</dt><dd className="whitespace-pre-wrap">{selected.availability}</dd></div>
@@ -1307,8 +1364,8 @@ function PasswordAdmin() {
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
       {done && <div className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">Password changed. Please sign in again.</div>}
       <PasswordInput className="input" name="current_password" placeholder="Current password" autoComplete="current-password" required />
-      <PasswordInput className="input" name="new_password" placeholder="New password (12+ characters)" autoComplete="new-password" minLength={12} required />
-      <PasswordInput className="input" name="confirm_password" placeholder="Confirm new password" autoComplete="new-password" minLength={12} required />
+      <PasswordInput className="input" name="new_password" placeholder="New password (8+ characters)" autoComplete="new-password" minLength={8} required />
+      <PasswordInput className="input" name="confirm_password" placeholder="Confirm new password" autoComplete="new-password" minLength={8} required />
       <button disabled={busy} className="btn btn-primary">{busy ? 'Changing...' : 'Change Admin Password'}</button>
     </form>
   );

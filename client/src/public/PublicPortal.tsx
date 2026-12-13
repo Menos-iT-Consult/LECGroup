@@ -73,7 +73,7 @@ export function PublicPortal() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && <VolunteerModal program={volunteerProgram} onClose={() => setVolunteerProgram(null)} />}
+      {volunteerProgram && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

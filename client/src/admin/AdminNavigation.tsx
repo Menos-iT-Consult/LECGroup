@@ -82,8 +82,8 @@ export function AdminNavigation({
       {open && <button type="button" className="admin-sidebar-overlay" aria-label="Close admin menu" onClick={onClose} />}
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
       <div className="admin-sidebar-brand">
-        <span>SA</span>
-        <div><b>Success Africa</b><small>Admin workspace</small></div>
+        <span>LEC</span>
+        <div><b>LEC Group</b><small>Admin workspace</small></div>
       </div>
       <nav aria-label="Admin sections">
         {adminGroups.map(group => (

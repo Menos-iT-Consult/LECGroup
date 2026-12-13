@@ -55,10 +55,10 @@ export function Header({
   return (
     <header className="site-header text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3">
-        <a href="/" aria-label="Success Africa Summit home" className="flex items-center">
+        <a href="/" aria-label="LEC Group home" className="flex items-center">
           <img
-            src="/images/success-africa-logo.svg"
-            alt="Success Africa Summit and LEC Masterclasses"
+            src="/images/LEC-logo.svg"
+            alt="LEC Group"
             className="h-12 w-auto rounded bg-white px-2 py-1"
           />
         </a>
@@ -104,13 +104,13 @@ export function Footer() {
         <div>
           <div>
             <img
-              src="/images/success-africa-logo.svg"
-              alt="Success Africa Summit and LEC Masterclasses"
+              src="/images/LEC-logo.svg"
+              alt="LEC Group"
               className="h-12 w-auto rounded bg-white px-2 py-1"
             />
           </div>
           <p className="mt-5 max-w-md text-sm leading-7 text-white/65">
-            Inspiring greatness through mentorship, conferences and practical coaching across Africa.
+            LEC Group inspires greatness through mentorship, conferences and practical coaching across Africa.
           </p>
         </div>
         <div>
@@ -137,7 +137,7 @@ export function Footer() {
                     href={url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`Follow Success Africa on ${label}`}
+                    aria-label={`Follow LEC Group on ${label}`}
                     title={label}
                     className="grid h-11 w-11 place-items-center rounded-full border border-[#f2c94c]/30 bg-white/5 text-[#f2c94c] transition hover:-translate-y-0.5 hover:border-[#f2c94c] hover:bg-[#f2c94c] hover:text-[#0b2a20] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f2c94c]"
                   >
@@ -151,7 +151,7 @@ export function Footer() {
       </div>
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-5 text-xs text-white/50 md:flex-row md:items-center md:justify-between">
-          <p>&copy; {new Date().getFullYear()} Success Africa Summit &amp; LEC Masterclasses.</p>
+          <p>&copy; {new Date().getFullYear()} LEC Group. Home of Success Africa Summit &amp; LEC Masterclasses.</p>
           <div className="flex gap-4"><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/cookies/">Cookie Settings</a></div>
           <p>Empowering African youth to achieve greatness.</p>
         </div>

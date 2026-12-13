@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS programs (
   capacity INTEGER NOT NULL DEFAULT 0,
   is_paid BOOLEAN NOT NULL DEFAULT false,
   price_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
+  volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
   banner_url TEXT,
   highlights JSONB DEFAULT '[]',
   status program_status NOT NULL DEFAULT 'OPEN',
@@ -44,7 +46,9 @@ CREATE TABLE IF NOT EXISTS programs (
 
 ALTER TABLE programs
   ADD COLUMN IF NOT EXISTS start_date TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS end_date TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS end_date TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00;
 
 CREATE TABLE IF NOT EXISTS speakers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -122,11 +126,25 @@ CREATE TABLE IF NOT EXISTS volunteer_applications (
   availability TEXT NOT NULL,
   experience TEXT NOT NULL DEFAULT '',
   motivation TEXT NOT NULL,
+  payment_method payment_method NOT NULL DEFAULT 'FREE',
+  payment_status payment_status NOT NULL DEFAULT 'FREE',
+  momo_reference_id VARCHAR,
+  payer_momo_number VARCHAR,
+  amount_due_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  amount_paid_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
   status VARCHAR NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','REVIEWING','APPROVED','DECLINED')),
   admin_notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (program_id, email)
 );
+
+ALTER TABLE volunteer_applications
+  ADD COLUMN IF NOT EXISTS payment_method payment_method NOT NULL DEFAULT 'FREE',
+  ADD COLUMN IF NOT EXISTS payment_status payment_status NOT NULL DEFAULT 'FREE',
+  ADD COLUMN IF NOT EXISTS momo_reference_id VARCHAR,
+  ADD COLUMN IF NOT EXISTS payer_momo_number VARCHAR,
+  ADD COLUMN IF NOT EXISTS amount_due_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  ADD COLUMN IF NOT EXISTS amount_paid_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00;
 
 ALTER TABLE volunteer_applications DROP CONSTRAINT IF EXISTS volunteer_applications_status_check;
 UPDATE volunteer_applications SET status='APPROVED' WHERE status='ACCEPTED';
@@ -318,7 +336,7 @@ CREATE TABLE IF NOT EXISTS event_notification_deliveries (
 
 CREATE TABLE IF NOT EXISTS site_metadata (
   id INTEGER PRIMARY KEY DEFAULT 1,
-  title VARCHAR NOT NULL DEFAULT 'Success Africa Summit',
+  title VARCHAR NOT NULL DEFAULT 'LEC Group',
   description TEXT NOT NULL DEFAULT 'Inspiring greatness across Africa.',
   og_image TEXT,
   privacy_policy TEXT,
@@ -327,6 +345,7 @@ CREATE TABLE IF NOT EXISTS site_metadata (
 );
 
 INSERT INTO site_metadata (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+UPDATE site_metadata SET title='LEC Group' WHERE id=1 AND title='Success Africa Summit';
 
 CREATE TABLE IF NOT EXISTS platform_settings (
   id INTEGER PRIMARY KEY DEFAULT 1,

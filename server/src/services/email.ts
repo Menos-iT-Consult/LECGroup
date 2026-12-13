@@ -71,7 +71,7 @@ export async function sendEmail(
       auth: { user: config.user, pass: config.password }
     });
     await transporter.sendMail({
-      from: process.env.EMAIL_FROM || `Success Africa <${config.user}>`,
+      from: process.env.EMAIL_FROM || `LEC Group <${config.user}>`,
       to,
       subject,
       text: body,
@@ -95,7 +95,7 @@ export async function sendEmail(
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      from: process.env.EMAIL_FROM || 'Success Africa <noreply@successafricasummit.com>',
+      from: process.env.EMAIL_FROM || 'LEC Group <noreply@successafricasummit.com>',
       to: [to],
       subject,
       text: body,

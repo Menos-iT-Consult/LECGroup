@@ -16,6 +16,8 @@ export interface Program {
   capacity: number;
   is_paid: boolean;
   price_ghs: number | string;
+  volunteer_fee_enabled?: boolean;
+  volunteer_fee_ghs?: number | string;
   banner_url?: string | null;
   start_date?: string | null;
   end_date?: string | null;
@@ -192,6 +194,11 @@ export interface VolunteerApplication {
   availability: string;
   experience: string;
   motivation: string;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
+  momo_reference_id?: string | null;
+  amount_due_ghs?: number | string;
+  amount_paid_ghs?: number | string;
   status: VolunteerApplicationStatus;
   admin_notes: string | null;
   created_at: string;

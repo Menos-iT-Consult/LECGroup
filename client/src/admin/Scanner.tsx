@@ -119,7 +119,7 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
         <header className="scanner-heading">
           <div className="scanner-heading-icon"><MonitorCheck size={23} /></div>
           <div>
-            <p className="admin-overline">SUCCESS AFRICA · {isUsherPortal ? 'USHER CHECK-IN' : 'EVENT OPERATIONS'}</p>
+            <p className="admin-overline">LEC GROUP · {isUsherPortal ? 'USHER CHECK-IN' : 'EVENT OPERATIONS'}</p>
             <h1>Delegate check-in</h1>
             <p>Scan a ticket or look up a delegate by ticket code or phone.</p>
           </div>
