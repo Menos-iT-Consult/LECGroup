@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { CheckCircle2, LockKeyhole, MonitorCheck, Search, Ticket, X } from 'lucide-react';
+import { CheckCircle2, LockKeyhole, LogOut, MonitorCheck, Search, Ticket, X } from 'lucide-react';
 import { Footer, Header } from '../components/SiteChrome';
 import { PasswordInput } from '../components/PasswordInput';
 import { api, errorMessage, isApiError } from '../lib/api';
 import type { Registration } from '../types';
 import { AdminAuthLayout, AdminLoadingScreen } from './AdminChrome';
 
-export function Scanner() {
+export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
+  const isUsherPortal = portal === 'usher';
   const [authenticated, setAuthenticated] = useState<boolean>(false);
   const [checkingSession, setCheckingSession] = useState<boolean>(true);
   const [email, setEmail] = useState<string>('');
@@ -20,18 +21,20 @@ export function Scanner() {
   const [cameraError, setCameraError] = useState<string>('');
 
   useEffect(() => {
-    api<{ authenticated: boolean }>('/api/admin/session')
+    const sessionPath = isUsherPortal ? '/api/usher/session' : '/api/admin/session';
+    api<{ authenticated: boolean }>(sessionPath)
       .then(() => setAuthenticated(true))
       .catch(() => setAuthenticated(false))
       .finally(() => setCheckingSession(false));
-  }, []);
+  }, [isUsherPortal]);
 
   const login = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
     setLoginBusy(true);
     try {
-      await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      const loginPath = isUsherPortal ? '/api/usher/login' : '/api/admin/login';
+      await api(loginPath, { method: 'POST', body: JSON.stringify({ email, password }) });
       setAuthenticated(true);
       setEmail('');
       setPassword('');
@@ -43,7 +46,8 @@ export function Scanner() {
     setResult(null);
     try {
       const payload = value.includes('SAS-') ? { ticket_code: value } : { phone: value };
-      setResult(await api<Registration>('/api/admin/checkin', { method: 'POST', body: JSON.stringify(payload) }));
+      const checkInPath = isUsherPortal ? '/api/usher/checkin' : '/api/admin/checkin';
+      setResult(await api<Registration>(checkInPath, { method: 'POST', body: JSON.stringify(payload) }));
     } catch (err: unknown) {
       setError(errorMessage(err));
       if (isApiError(err) && err.data?.registration) setResult(err.data.registration);
@@ -72,17 +76,17 @@ export function Scanner() {
   }, [authenticated]);
 
   if (checkingSession) {
-    return <AdminLoadingScreen message="Checking scanner access..." />;
+    return <AdminLoadingScreen message={isUsherPortal ? 'Checking usher access...' : 'Checking scanner access...'} />;
   }
 
   if (!authenticated) {
     return (
       <AdminAuthLayout
-        eyebrow="EVENT OPERATIONS"
-        headline="Welcome your guests with confidence."
+        eyebrow={isUsherPortal ? 'USHER ACCESS' : 'EVENT OPERATIONS'}
+        headline={isUsherPortal ? 'Welcome every guest with confidence.' : 'Welcome your guests with confidence.'}
         description="Quickly verify a delegate's ticket and keep check-in moving smoothly on event day."
-        formTitle="Check-in access"
-        formDescription="Sign in with your authorized administrator account."
+        formTitle={isUsherPortal ? 'Usher login' : 'Check-in access'}
+        formDescription={isUsherPortal ? 'Sign in with your usher account to open the check-in scanner.' : 'Sign in with your authorized administrator account.'}
         icon={LockKeyhole}
       >
         <form onSubmit={login} className="admin-auth-form">
@@ -96,7 +100,7 @@ export function Scanner() {
             <PasswordInput className="input" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
           </label>
           <button disabled={loginBusy} className="btn btn-primary w-full">
-            {loginBusy ? 'Signing in...' : 'Open check-in scanner'}
+            {loginBusy ? 'Signing in...' : isUsherPortal ? 'Sign in to usher check-in' : 'Open check-in scanner'}
           </button>
         </form>
       </AdminAuthLayout>
@@ -104,18 +108,23 @@ export function Scanner() {
   }
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); check(query.trim()); };
   const resultTone = result?.checked_in ? 'used' : result && ['FREE', 'PAID'].includes(result.payment_status) ? 'valid' : 'pending';
+  const logout = async () => {
+    await api(isUsherPortal ? '/api/usher/logout' : '/api/admin/logout', { method: 'POST' }).catch(console.error);
+    window.location.href = isUsherPortal ? '/usher/' : '/scanner/';
+  };
   return (
     <div className="admin-dashboard scanner-dashboard">
-      <Header admin />
+      <Header admin={!isUsherPortal} />
       <main className="scanner-main">
         <header className="scanner-heading">
           <div className="scanner-heading-icon"><MonitorCheck size={23} /></div>
           <div>
-            <p className="admin-overline">SUCCESS AFRICA · EVENT OPERATIONS</p>
+            <p className="admin-overline">SUCCESS AFRICA · {isUsherPortal ? 'USHER CHECK-IN' : 'EVENT OPERATIONS'}</p>
             <h1>Delegate check-in</h1>
             <p>Scan a ticket or look up a delegate by ticket code or phone.</p>
           </div>
           <span className="admin-session-badge"><span /> Ready to scan</span>
+          {isUsherPortal && <button type="button" className="btn btn-outline" onClick={() => void logout()}><LogOut size={16} /> Sign out</button>}
         </header>
         <div className="scanner-layout">
           <section className="scanner-camera-card">

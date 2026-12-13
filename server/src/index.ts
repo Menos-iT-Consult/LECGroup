@@ -10,13 +10,13 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { pool } from './db/pool.js';
-import { requireAdmin, requireRoles } from './middleware/auth.js';
+import { requireAdmin, requireRoles, requireUsher } from './middleware/auth.js';
 import { requestToPay, getRequestToPayStatus } from './services/momo.js';
 import { sendSMS } from './services/sms.js';
 import { getUploadUrl } from './services/r2.js';
 import { getEmailDeliveryStatus, sendEmail } from './services/email.js';
 import { renderEmailTemplate } from './services/email-template.js';
-import type { ErrorRequestHandler } from 'express';
+import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type {
   AdminPasswordRecord, PaymentSettingsRecord, ProgramRecord,
   PageSettingsRecord, RegistrationProgramRecord, RegistrationRecord
@@ -695,7 +695,11 @@ app.post('/api/partners', async (req, res, next) => {
 
 const adminLoginAttempts = new Map<string, { count: number; retryAfter: number }>();
 
-app.post('/api/admin/login', async (req, res, next) => {
+const createLoginHandler = (
+  allowedRoles: readonly string[],
+  cookieName: 'adminToken' | 'usherToken',
+  audience: 'admin' | 'usher'
+): RequestHandler => async (req, res, next) => {
   try {
     const { email, password } = z.object({
       email: z.string().trim().email('A valid email is required').transform(value => value.toLowerCase()),
@@ -716,38 +720,75 @@ app.post('/api/admin/login', async (req, res, next) => {
       sharedHash = await bcrypt.hash(process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@2027', 12);
       await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [sharedHash]);
     }
-    const role = roleRows[0];
-    const hash = role && role.role !== 'SUPER_ADMIN'
-      ? role.password_hash
-      : role?.password_hash || sharedHash;
-    if (!roleRows.length || !hash || !(await bcrypt.compare(password, hash))) {
+    const account = roleRows[0];
+    const hash = account && account.role !== 'SUPER_ADMIN'
+      ? account.password_hash
+      : account?.password_hash || sharedHash;
+    if (!account || !hash || !(await bcrypt.compare(password, hash))) {
       const count = (attempt?.count || 0) + 1;
       adminLoginAttempts.set(clientKey, {
         count,
         retryAfter: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0
       });
-      await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('admin.login_failed','auth',$1)`, [JSON.stringify({ email, ip: clientKey })]);
+      const failedAction = audience === 'usher' ? 'usher.login_failed' : 'admin.login_failed';
+      await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ($1,'auth',$2)`, [failedAction,JSON.stringify({ email, ip: clientKey })]);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     adminLoginAttempts.delete(clientKey);
+    if (!allowedRoles.includes(account.role)) {
+      return res.status(403).json({
+        error: audience === 'admin'
+          ? 'Usher accounts must sign in at /usher'
+          : 'This account does not have usher access'
+      });
+    }
     const jwtSecret = process.env.JWT_SECRET;
     if (process.env.NODE_ENV === 'production' && (!jwtSecret || jwtSecret === 'development-secret')) {
-      return res.status(500).json({ error: 'Admin authentication is not configured' });
+      return res.status(500).json({ error: 'Authentication is not configured' });
     }
-    const token = jwt.sign({ role: roleRows[0].role, email }, jwtSecret || 'development-secret', { expiresIn: '12h', issuer: 'success-africa', audience: 'admin' });
-    res.cookie('adminToken', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 43200000 });
-    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('admin.login','auth',$1)`, [JSON.stringify({ email, ip: clientKey })]);
+    const token = jwt.sign(
+      { role: account.role, email },
+      jwtSecret || 'development-secret',
+      { expiresIn: '12h', issuer: 'success-africa', audience }
+    );
+    const cookieOptions = {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax' as const
+    };
+    const otherCookie = cookieName === 'adminToken' ? 'usherToken' : 'adminToken';
+    res.clearCookie(otherCookie, cookieOptions);
+    res.cookie(cookieName, token, { ...cookieOptions, maxAge: 43200000 });
+    const loginAction = audience === 'usher' ? 'usher.login' : 'admin.login';
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ($1,'auth',$2)`, [loginAction,JSON.stringify({ email, ip: clientKey })]);
     res.json({ ok: true });
   } catch (error) { next(error); }
-});
+};
+
+app.post('/api/admin/login', createLoginHandler(['SUPER_ADMIN','PROGRAM_ADMIN','FINANCE'], 'adminToken', 'admin'));
+app.post('/api/usher/login', createLoginHandler(['USHER'], 'usherToken', 'usher'));
 
 app.get('/api/admin/session', requireAdmin, async (req, res) => {
   const payload = req.admin as jwt.JwtPayload;
   res.json({ authenticated: true, role: payload.role || null });
 });
 
+app.get('/api/usher/session', requireUsher, async (req, res) => {
+  const payload = req.admin as jwt.JwtPayload;
+  res.json({ authenticated: true, role: payload.role });
+});
+
 app.post('/api/admin/logout', async (_req, res) => {
-  res.clearCookie('adminToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });
+  const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const };
+  res.clearCookie('adminToken', cookieOptions);
+  res.clearCookie('usherToken', cookieOptions);
+  res.json({ ok: true });
+});
+
+app.post('/api/usher/logout', async (_req, res) => {
+  const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const };
+  res.clearCookie('adminToken', cookieOptions);
+  res.clearCookie('usherToken', cookieOptions);
   res.json({ ok: true });
 });
 
@@ -810,7 +851,7 @@ app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/dashboard', requireAdmin, async (_, res, next) => {
+app.get('/api/admin/dashboard', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN','FINANCE'), async (_, res, next) => {
   try {
     const [total, revenue, pending, checked, programs, daily] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int count FROM registrations`),
@@ -835,7 +876,7 @@ app.get('/api/admin/dashboard', requireAdmin, async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/admin/inbox', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/inbox', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN','FINANCE'), async (req, res, next) => {
   try {
     const role = String((req.admin as jwt.JwtPayload).role || '');
     const [payments, volunteers, refunds, partners, waiting] = await Promise.all([
@@ -1194,7 +1235,7 @@ app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireR
   } catch (error) { next(error); }
 });
 
-app.post('/api/admin/checkin', requireAdmin, requireRoles('SUPER_ADMIN','USHER'), async (req, res, next) => {
+const checkInHandler: RequestHandler = async (req, res, next) => {
   try {
     const { ticket_code, phone } = req.body;
     if (!ticket_code && !phone) return res.status(400).json({ error: 'Ticket code or phone is required' });
@@ -1206,7 +1247,10 @@ app.post('/api/admin/checkin', requireAdmin, requireRoles('SUPER_ADMIN','USHER')
     const updated = await pool.query<RegistrationRecord>(`UPDATE registrations SET checked_in=true,checked_in_at=NOW() WHERE id=$1 RETURNING *`, [registration.id]);
     res.json({ ...updated.rows[0], title: registration.title, status: 'VALID' });
   } catch (error) { next(error); }
-});
+};
+
+app.post('/api/admin/checkin', requireAdmin, requireRoles('SUPER_ADMIN'), checkInHandler);
+app.post('/api/usher/checkin', requireUsher, checkInHandler);
 
 app.post('/api/admin/sms/broadcast', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {

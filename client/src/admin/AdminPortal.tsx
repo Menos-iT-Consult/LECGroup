@@ -37,6 +37,10 @@ export function AdminPortal() {
   useEffect(() => {
     api<{ authenticated: boolean; role: AdminRole }>('/api/admin/session')
       .then(result => {
+        if (result.role === 'USHER') {
+          window.location.replace('/usher/');
+          return;
+        }
         setRole(result.role);
         setAuthenticated(true);
       })
@@ -53,7 +57,14 @@ export function AdminPortal() {
       setAuthenticated(true);
       setEmail('');
       setPassword('');
-    } catch (err: unknown) { setError(errorMessage(err)); }
+    } catch (err: unknown) {
+      const message = errorMessage(err);
+      if (message === 'Usher accounts must sign in at /usher') {
+        window.location.href = '/usher/';
+      } else {
+        setError(message);
+      }
+    }
     finally { setLoginBusy(false); }
   };
   const logout = async () => {

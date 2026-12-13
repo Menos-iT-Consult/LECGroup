@@ -34,7 +34,7 @@ export type AdminRole = 'SUPER_ADMIN' | 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE';
 const roleTabs: Record<AdminRole, AdminTab[]> = {
   SUPER_ADMIN: adminTabs.map(tab => tab.id),
   PROGRAM_ADMIN: ['overview','inbox','attendees','waitlist','volunteers','programs','pages','content','partners','forms','sms','notifications','reports','password'],
-  USHER: ['overview','inbox','attendees','password'],
+  USHER: [],
   FINANCE: ['overview','inbox','attendees','refunds','promo','settings','notifications','reports','password']
 };
 

@@ -15,6 +15,7 @@ export default defineConfig({
         public: resolve(__dirname, 'index.html'),
         admin: resolve(__dirname, 'admin/index.html'),
         scanner: resolve(__dirname, 'scanner/index.html'),
+        usher: resolve(__dirname, 'usher/index.html'),
         programs: resolve(__dirname, 'programs/index.html'),
         masterclasses: resolve(__dirname, 'masterclasses/index.html'),
         partner: resolve(__dirname, 'partner/index.html'),
