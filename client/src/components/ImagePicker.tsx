@@ -31,13 +31,17 @@ export function ImagePicker({ name, defaultValue = '', required = false, label =
     setBusy(true);
     setError('');
     try {
-      const presigned = await api<{ uploadUrl: string; publicUrl: string }>('/api/admin/uploads/presign', {
+      const presigned = await api<{
+        uploadUrl: string;
+        publicUrl: string;
+        uploadHeaders: Record<string, string>;
+      }>('/api/admin/uploads/presign', {
         method: 'POST',
         body: JSON.stringify({ fileName: file.name, contentType: file.type })
       });
       const uploadResponse = await fetch(presigned.uploadUrl, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type },
+        headers: presigned.uploadHeaders,
         body: file,
         mode: 'cors'
       });

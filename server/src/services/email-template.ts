@@ -26,8 +26,8 @@ export function renderEmailTemplate({
 }): string {
   const safeHeading = escapeHtml(heading);
   const safePreheader = escapeHtml(preheader);
-  const fontUrl = `${(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '')}/fonts/chinese-rocks-rg.otf`;
-  const logoUrl = `${(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '')}/images/LEC-logo.svg`;
+  const fontUrl = `${(process.env.CLIENT_URL || 'https://lecgroup.org').replace(/\/$/, '')}/fonts/chinese-rocks-rg.otf`;
+  const logoUrl = `${(process.env.CLIENT_URL || 'https://lecgroup.org').replace(/\/$/, '')}/images/LEC-logo.svg`;
 
   return `<!doctype html>
 <html>

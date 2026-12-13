@@ -182,7 +182,7 @@ async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FIN
     [tokenHash,email,role]
   );
   if (!rows.length) throw new Error('Admin account not found');
-  const baseUrl = (process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').replace(/\/$/, '');
+  const baseUrl = (process.env.CLIENT_URL || 'https://lecgroup.org').replace(/\/$/, '');
   const setupUrl = `${baseUrl}/admin/?set-password=${encodeURIComponent(token)}`;
   return sendTrackedEmail(
     email,
@@ -434,7 +434,7 @@ app.get('/api/share/program/:slug', async (req, res, next) => {
     if (!rows.length) return res.status(404).type('text').send('Program not found');
 
     const program = rows[0];
-    const siteUrl = new URL(process.env.CLIENT_URL || 'https://lecgroupsummits.vercel.app').origin;
+    const siteUrl = new URL(process.env.CLIENT_URL || 'https://lecgroup.org').origin;
     const programUrl = new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString();
     const fallbackImageUrl = new URL('/images/LEC-logo.png', siteUrl).toString();
     let imageUrl = fallbackImageUrl;

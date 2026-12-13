@@ -1,6 +1,8 @@
 [
   {
     "AllowedOrigins": [
+      "https://lecgroup.org",
+      "https://www.lecgroup.org",
       "https://lecgroupsummits.vercel.app",
       "http://localhost:5173"
     ],
@@ -9,6 +11,7 @@
     ],
     "AllowedHeaders": [
       "Content-Type",
+      "Cache-Control",
       "x-amz-checksum-crc32",
       "x-amz-sdk-checksum-algorithm"
     ],

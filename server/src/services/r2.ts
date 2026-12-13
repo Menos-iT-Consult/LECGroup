@@ -18,23 +18,39 @@ export function getR2Client() {
   });
 }
 
-export async function getUploadUrl(key: string, contentType: string): Promise<{ uploadUrl: string; publicUrl: string }> {
+export async function getUploadUrl(key: string, contentType: string): Promise<{
+  uploadUrl: string;
+  publicUrl: string;
+  uploadHeaders: Record<string, string>;
+}> {
+  const cacheControl = 'public, max-age=31536000, immutable';
   const command = new PutObjectCommand({
     Bucket: requiredEnv('R2_BUCKET_NAME'),
     Key: key,
-    ContentType: contentType
+    ContentType: contentType,
+    CacheControl: cacheControl
   });
   const r2Client = getR2Client();
   const presignerClient = r2Client as Parameters<typeof getSignedUrl>[0];
   const presignerCommand = command as Parameters<typeof getSignedUrl>[1];
   const uploadUrl = await getSignedUrl(presignerClient, presignerCommand, { expiresIn: 600 });
-  const publicUrl = `${process.env.R2_PUBLIC_URL?.replace(/\/$/, '')}/${key}`;
-  return { uploadUrl, publicUrl };
+  const publicBaseUrl = (process.env.R2_PUBLIC_URL || 'https://media.lecgroup.org').replace(/\/$/, '');
+  const publicUrl = new URL(key, `${publicBaseUrl}/`).toString();
+  return {
+    uploadUrl,
+    publicUrl,
+    uploadHeaders: {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl
+    }
+  };
 }
 
 export async function configureR2Cors(): Promise<void> {
   const origins = [
     process.env.CLIENT_URL,
+    'https://lecgroup.org',
+    'https://www.lecgroup.org',
     'https://lecgroupsummits.vercel.app',
     'http://localhost:5173'
   ].filter((origin): origin is string => Boolean(origin)).map(origin => origin.replace(/\/$/, ''));
@@ -50,7 +66,7 @@ export async function configureR2Cors(): Promise<void> {
       CORSRules: [{
         AllowedOrigins: [...new Set(origins)],
         AllowedMethods: ['PUT'],
-        AllowedHeaders: ['Content-Type', 'x-amz-checksum-crc32', 'x-amz-sdk-checksum-algorithm'],
+        AllowedHeaders: ['Content-Type', 'Cache-Control', 'x-amz-checksum-crc32', 'x-amz-sdk-checksum-algorithm'],
         ExposeHeaders: ['ETag'],
         MaxAgeSeconds: 3600
       }]

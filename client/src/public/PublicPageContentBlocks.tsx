@@ -47,7 +47,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
           <h2 className="section-title mt-3">Featured Speakers</h2>
           <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {speakerRows.map(speaker => <article key={speaker.id} className="card overflow-hidden">
-              {speaker.photo_url && <img src={speaker.photo_url} alt={speaker.name} className="h-52 w-full object-cover" />}
+              {speaker.photo_url && <img src={speaker.photo_url} alt={speaker.name} loading="lazy" decoding="async" className="h-52 w-full object-cover" />}
               <div className="p-5">
                 <h3 className="text-xl font-black text-emerald-950">{speaker.name}</h3>
                 {(speaker.role || speaker.organization) && <p className="mt-1 text-sm text-slate-500">{[speaker.role, speaker.organization].filter(Boolean).join(' · ')}</p>}
@@ -77,7 +77,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
           <h2 className="section-title mt-3">Participant Stories</h2>
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {content.testimonials.map(item => <article key={item.id} className="card p-6">
-              {item.photo_url && <img src={item.photo_url} alt="" className="h-16 w-16 rounded-full object-cover" />}
+              {item.photo_url && <img src={item.photo_url} alt="" loading="lazy" decoding="async" className="h-16 w-16 rounded-full object-cover" />}
               <blockquote className="mt-4 text-lg leading-8 text-slate-700">“{item.quote}”</blockquote>
               <div className="mt-5 font-black text-emerald-950">{item.person_name}</div>
               {item.person_role && <div className="text-sm text-slate-500">{item.person_role}</div>}
@@ -92,7 +92,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
             <h2 className="section-title mt-3">Past Events</h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {content.media.map(item => <figure key={item.id} className="group overflow-hidden rounded-2xl bg-slate-100">
-                <img src={item.image_url} alt={item.title || item.caption || 'Success Africa event'} className="h-64 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+                <img src={item.image_url} alt={item.title || item.caption || 'Success Africa event'} loading="lazy" decoding="async" className="h-64 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
                 {(item.title || item.caption) && <figcaption className="p-4"><b>{item.title}</b>{item.caption && <div className="mt-1 text-sm text-slate-500">{item.caption}</div>}</figcaption>}
               </figure>)}
             </div>
@@ -107,7 +107,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
             <div className="mt-8 flex flex-wrap items-center justify-center gap-5">
               {content.sponsors.map(sponsor => {
                 const logo = <div className="grid min-h-24 min-w-40 place-items-center rounded-2xl border border-slate-200 bg-white p-5">
-                  <img src={sponsor.logo_url} alt={`${sponsor.name} logo`} className="max-h-14 max-w-44 object-contain" />
+                  <img src={sponsor.logo_url} alt={`${sponsor.name} logo`} loading="lazy" decoding="async" className="max-h-14 max-w-44 object-contain" />
                   <span className="mt-2 text-xs font-bold text-slate-500">{sponsor.name}{sponsor.tier ? ` · ${sponsor.tier}` : ''}</span>
                 </div>;
                 return sponsor.website_url

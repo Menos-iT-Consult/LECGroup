@@ -61,6 +61,8 @@ Set `MOMO_API_USER`, `MOMO_API_KEY`, `MOMO_SUBSCRIPTION_KEY`, `MOMO_TARGET_ENV`,
 
 ## Cloudflare R2
 
+Connect the R2 bucket to the custom domain `media.lecgroup.org` in Cloudflare R2's public access settings, then set `R2_PUBLIC_URL=https://media.lecgroup.org` in the server environment. Follow Cloudflare's DNS and activation steps for the custom domain. The upload flow applies a one-year immutable cache policy to uniquely named uploads; replacing an image creates a new object URL.
+
 Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public object URL for banners and speaker portraits.
 
 ## Deployment
@@ -70,7 +72,9 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
 - Import the repository root as a Vercel project. `vercel.json` defines two services: the Vite client (`client`) and Express API (`server`). Requests under `/api/*` go to the server; all other paths go to the client. The existing public API paths stay unchanged.
 - The client keeps matching Linux x64 optional native packages for Rollup, Tailwind CSS and Lightning CSS in its dependency manifest. Keep these versions aligned with their parent packages when upgrading; this avoids npm's platform-specific optional-dependency lockfile issue on Vercel.
 - Set the environment variables from `.env.example` in Vercel Project Settings. `NODE_ENV=production` is managed by Vercel.
-- Set `CLIENT_URL` to the final Vercel domain or leave it unset for same-origin browser requests.
+- Add `lecgroup.org` to the Vercel project's Domains settings and make it the primary domain. If also adding `www.lecgroup.org`, configure it to redirect to the apex domain. Follow the DNS records Vercel displays at the domain registrar and wait for its TLS certificate to become active.
+- Set `CLIENT_URL=https://lecgroup.org` in Vercel Project Settings. This is used for email links, social previews and CORS.
+- Set `R2_PUBLIC_URL=https://media.lecgroup.org` and configure `media.lecgroup.org` as the bucket's R2 custom domain before using it.
 - `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
 - Set a unique `CRON_SECRET` in Vercel to authorize the daily event reminder/follow-up job. Scheduled texts require an opted-in attendee, program start/end dates, and an active mNotify key.
 - Run `vercel dev` from the repository root to test both services and their routing locally.
@@ -80,6 +84,7 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
   npm run db:migrate
   npm run db:seed
   ```
-- Update `MOMO_CALLBACK_URL` to `https://your-domain.vercel.app/api/momo/webhook` after deployment.
+- Set `MOMO_CALLBACK_URL=https://lecgroup.org/api/momo/webhook`.
+- After setting production environment variables, run `npm run r2:cors --workspace=server` to update the Cloudflare R2 bucket's allowed origins for the new domain.
 - Use **Launch readiness** in the admin dashboard to review required configuration presence. It does not send provider test messages; test payment, email, SMS, and scheduled jobs with production test accounts before launch.
 - Cookie controls currently cover essential cookies only; no optional analytics tracking is enabled.

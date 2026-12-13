@@ -121,7 +121,7 @@ function ProgramDetail() {
               }}>Share program</button>
             </div>
           </div>
-          <img src={banner} alt={program.title} className="h-72 w-full rounded-3xl object-cover shadow-2xl md:h-full" />
+          <img src={banner} alt={program.title} loading="eager" fetchPriority="high" decoding="async" className="h-72 w-full rounded-3xl object-cover shadow-2xl md:h-full" />
         </div>
       </section>
       <main className="mx-auto max-w-7xl px-5 py-16">

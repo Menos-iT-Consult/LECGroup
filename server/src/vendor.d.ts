@@ -12,6 +12,7 @@ declare module '@aws-sdk/client-s3' {
     Bucket: string;
     Key: string;
     ContentType: string;
+    CacheControl?: string;
   }
 
   export class S3Client {
