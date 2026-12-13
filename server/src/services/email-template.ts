@@ -16,11 +16,13 @@ const textToHtml = (value: string): string =>
 export function renderEmailTemplate({
   heading,
   body,
-  preheader = ''
+  preheader = '',
+  includeTicketQrCode = false
 }: {
   heading: string;
   body: string;
   preheader?: string;
+  includeTicketQrCode?: boolean;
 }): string {
   const safeHeading = escapeHtml(heading);
   const safePreheader = escapeHtml(preheader);
@@ -62,6 +64,15 @@ export function renderEmailTemplate({
       <tr>
         <td style="padding:0 32px 34px;">
           ${textToHtml(body)}
+          ${includeTicketQrCode ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;border:1px solid #dde3dc;border-radius:12px;">
+            <tr>
+              <td style="padding:20px;text-align:center;">
+                <p style="margin:0 0 12px;color:#12372a;font-size:16px;font-weight:bold;">Your check-in QR code</p>
+                <img src="cid:ticket-qr" width="220" height="220" alt="Registration ticket QR code" style="display:block;width:220px;height:220px;max-width:100%;margin:0 auto;">
+                <p style="margin:12px 0 0;color:#718078;font-size:13px;line-height:1.6;">Present this code at check-in.</p>
+              </td>
+            </tr>
+          </table>` : ''}
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:28px;border-top:1px solid #dde3dc;">
             <tr>
               <td style="padding-top:22px;color:#718078;font-size:12px;line-height:1.6;">

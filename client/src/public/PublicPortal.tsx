@@ -35,13 +35,13 @@ export function PublicPortal() {
       <section className="hero-section home-hero text-white">
         <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-12 px-5 py-18 md:grid-cols-[1.35fr_.65fr] md:py-24">
           <div>
-            <div className="hero-kicker">{pageSettings.home_kicker || '17+ years of empowerment across Africa'}</div>
+            <div className="hero-kicker">{pageSettings.home_kicker || '20+ years of empowerment across Africa'}</div>
             <h1 className="hero-title mt-7">{pageSettings.home_title || 'Inspiring Greatness'}</h1>
             <p className="mt-7 max-w-xl text-lg leading-8 text-white/78">{pageSettings.home_description || 'Practical lessons, career insight and transformative mentorship from people with success stories.'}</p>
             <div className="mt-9 flex flex-wrap gap-3"><a href="/programs/" className="btn btn-gold">Explore Programs <ArrowRight size={18}/></a><a href="/partner/" className="btn border border-white/35 text-white">Become a Partner</a></div>
           </div>
           <div className="impact-panel grid grid-cols-2">
-            {[['17+','Years'],['10K+','Young Leaders'],['10+','Regions'],['2027','Next Edition']].map(([number,label]) => (
+            {[['20+','Years'],['10K+','Young Leaders'],['10+','Regions'],['2027','Next Edition']].map(([number,label]) => (
               <div key={label} className="impact-stat">
                 <div className="display-font text-4xl text-[#f2c94c]">{number}</div>
                 <div className="mt-2 text-sm font-bold text-white/70">{label}</div>

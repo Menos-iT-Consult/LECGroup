@@ -8,6 +8,12 @@ type SmtpConfig = {
   password: string;
 };
 
+export type InlineEmailAttachment = {
+  filename: string;
+  content: Buffer;
+  cid: string;
+};
+
 function hasSmtpSettings(): boolean {
   return Boolean(process.env.SMTP_USER || process.env.SMTP_PASSWORD);
 }
@@ -49,7 +55,13 @@ export function getEmailDeliveryStatus(): { ready: boolean; detail: string } {
   return { ready: false, detail: 'Configure Gmail SMTP or RESEND_API_KEY' };
 }
 
-export async function sendEmail(to: string, subject: string, body: string, html?: string): Promise<{ sent: boolean }> {
+export async function sendEmail(
+  to: string,
+  subject: string,
+  body: string,
+  html?: string,
+  attachments: InlineEmailAttachment[] = []
+): Promise<{ sent: boolean }> {
   if (hasSmtpSettings()) {
     const config = getSmtpConfig();
     const transporter = nodemailer.createTransport({
@@ -63,7 +75,13 @@ export async function sendEmail(to: string, subject: string, body: string, html?
       to,
       subject,
       text: body,
-      html
+      html,
+      attachments: attachments.map(attachment => ({
+        filename: attachment.filename,
+        content: attachment.content,
+        contentType: 'image/png',
+        cid: attachment.cid
+      }))
     });
     return { sent: true };
   }
@@ -81,7 +99,13 @@ export async function sendEmail(to: string, subject: string, body: string, html?
       to: [to],
       subject,
       text: body,
-      html
+      html,
+      attachments: attachments.map(attachment => ({
+        filename: attachment.filename,
+        content: attachment.content.toString('base64'),
+        content_type: 'image/png',
+        content_id: attachment.cid
+      }))
     })
   });
   if (!response.ok) throw new Error(`Email provider returned ${response.status}`);

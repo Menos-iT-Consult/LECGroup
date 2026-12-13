@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import QRCode from 'qrcode';
 import { pool } from './db/pool.js';
 import { requireAdmin, requireRoles } from './middleware/auth.js';
 import { requestToPay, getRequestToPayStatus } from './services/momo.js';
@@ -84,13 +85,28 @@ async function sendTrackedEmail(
   subject: string,
   body: string,
   heading = subject,
-  preheader = ''
+  preheader = '',
+  ticketCode?: string
 ): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
   let status: 'SENT' | 'SKIPPED' | 'FAILED' = 'SENT';
   let errorMessage: string | null = null;
-  const html = renderEmailTemplate({ heading, body, preheader });
+  let html = '';
   try {
-    const result = await sendEmail(to, subject, body, html);
+    const attachments = ticketCode ? [{
+      filename: 'success-africa-ticket-qr.png',
+      content: await QRCode.toBuffer(ticketCode, { type: 'png', width: 440, margin: 2 }),
+      cid: 'ticket-qr'
+    }] : [];
+    const emailBody = ticketCode
+      ? `${body}\n\nYour ticket QR code is included below for quick check-in.`
+      : body;
+    html = renderEmailTemplate({
+      heading,
+      body: emailBody,
+      preheader,
+      includeTicketQrCode: Boolean(ticketCode)
+    });
+    const result = await sendEmail(to, subject, emailBody, html, attachments);
     if (!result.sent) status = 'SKIPPED';
   } catch (error: unknown) {
     status = 'FAILED';
@@ -98,7 +114,7 @@ async function sendTrackedEmail(
   }
   await pool.query(
     `INSERT INTO email_logs (recipient,subject,body,status,error) VALUES ($1,$2,$3,$4,$5)`,
-    [to,subject,html,status,errorMessage]
+    [to,subject,html || body,status,errorMessage]
   );
   return status;
 }
@@ -538,7 +554,8 @@ app.post('/api/registrations', async (req, res, next) => {
         applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), messageValues),
         applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), messageValues),
         applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), messageValues),
-        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), messageValues)
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), messageValues),
+        ticketCodeValue
       );
     } else if (paymentStatus === 'PENDING_VERIFY') {
       await sendTrackedSms(phone, `Your transfer for ${program.title} is received. Ticket: ${ticketCodeValue}. Verification is pending.`, 'payment_pending_verification', program.id, registration.id);
@@ -632,7 +649,8 @@ app.get('/api/registrations/:id/payment-status', async (req, res, next) => {
           applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
           applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
           applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), values),
-          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values)
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values),
+          registration.ticket_code
         );
       }
       return res.json({ status: 'PAID' });
@@ -1169,7 +1187,8 @@ app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireR
       applyMessageTemplate(messageTemplate(settings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
       applyMessageTemplate(messageTemplate(settings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
       applyMessageTemplate(messageTemplate(settings, 'registration_email_heading', 'Registration confirmed'), values),
-      applyMessageTemplate(messageTemplate(settings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values)
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values),
+      rows[0].ticket_code
     );
     res.json(rows[0]);
   } catch (error) { next(error); }

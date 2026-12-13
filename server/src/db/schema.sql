@@ -338,7 +338,7 @@ CREATE TABLE IF NOT EXISTS platform_settings (
   fallback_instructions TEXT,
   admin_password_hash TEXT,
   page_settings JSONB NOT NULL DEFAULT '{
-    "home_kicker":"17+ years of empowerment across Africa",
+    "home_kicker":"20+ years of empowerment across Africa",
     "home_title":"Inspiring Greatness",
     "home_description":"Practical lessons, career insight and transformative mentorship from people with success stories.",
     "programs_kicker":"Across Ghana",
@@ -358,7 +358,7 @@ CREATE TABLE IF NOT EXISTS platform_settings (
 
 ALTER TABLE platform_settings
   ADD COLUMN IF NOT EXISTS page_settings JSONB NOT NULL DEFAULT '{
-    "home_kicker":"17+ years of empowerment across Africa",
+    "home_kicker":"20+ years of empowerment across Africa",
     "home_title":"Inspiring Greatness",
     "home_description":"Practical lessons, career insight and transformative mentorship from people with success stories.",
     "programs_kicker":"Across Ghana",
