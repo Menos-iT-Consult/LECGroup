@@ -1234,7 +1234,23 @@ function PromoAdmin() {
   useEffect(() => { void refresh(); }, []);
   return (
     <div className="mt-5 grid gap-5">
-      <form onSubmit={async event => { event.preventDefault(); const form = new FormData(event.currentTarget); await api('/api/admin/promo-codes',{method:'POST',body:JSON.stringify({code:String(form.get('code')||''),discount_percent:Number(form.get('discount_percent')||0),discount_amount:Number(form.get('discount_amount')||0),valid_until:String(form.get('valid_until')||'')||null,active:true})}); event.currentTarget.reset(); refresh(); }} className="card grid gap-3 p-5 md:grid-cols-2">
+      <form onSubmit={async event => {
+        event.preventDefault();
+        const target = event.currentTarget;
+        const form = new FormData(target);
+        await api('/api/admin/promo-codes', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: String(form.get('code') || ''),
+            discount_percent: Number(form.get('discount_percent') || 0),
+            discount_amount: Number(form.get('discount_amount') || 0),
+            valid_until: String(form.get('valid_until') || '') || null,
+            active: true
+          })
+        });
+        target.reset();
+        refresh();
+      }} className="card grid gap-3 p-5 md:grid-cols-2">
         <input className="input" name="code" placeholder="Promo code" required />
         <input className="input" name="valid_until" type="datetime-local" />
         <input className="input" name="discount_percent" type="number" min="0" max="100" placeholder="Discount percent" />
@@ -1254,7 +1270,8 @@ function RoleAdmin() {
   useEffect(() => { void refresh(); }, []);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     setError('');
     setNotice('');
     try {
@@ -1262,7 +1279,7 @@ function RoleAdmin() {
         method: 'POST',
         body: JSON.stringify({ email: String(form.get('email') || ''), role: String(form.get('role') || 'USHER') })
       });
-      event.currentTarget.reset();
+      target.reset();
       refresh();
       setNotice(result.role !== 'SUPER_ADMIN'
         ? result.email_status === 'SENT'
@@ -1343,7 +1360,8 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
   useEffect(() => { setEditing(null); void refresh(); },[type]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     const body: Record<string, unknown> = {
       ...Object.fromEntries(Array.from(form.entries()).map(([key,value]) => [key,String(value)])),
       published: form.has('published'),
@@ -1352,7 +1370,7 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
     setError('');
     try {
       await api(`/api/admin/content/${type}`,{method:'POST',body:JSON.stringify(body)});
-      event.currentTarget.reset();
+      target.reset();
       refresh();
     } catch (error: unknown) { setError(errorMessage(error)); }
   };
@@ -1435,7 +1453,8 @@ function ProgramSpeakerAdmin({ programs, speakers }: { programs: Program[]; spea
   const assign = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     try {
       await api('/api/admin/program-speakers', {
         method: 'POST',
@@ -1445,7 +1464,7 @@ function ProgramSpeakerAdmin({ programs, speakers }: { programs: Program[]; spea
           topic: String(form.get('topic') || '')
         })
       });
-      event.currentTarget.reset();
+      target.reset();
       refresh();
     } catch (err: unknown) { setError(errorMessage(err)); }
   };
@@ -1497,7 +1516,8 @@ function PasswordAdmin() {
     setError('');
     setDone(false);
     setBusy(true);
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     const currentPassword = String(form.get('current_password') || '');
     const newPassword = String(form.get('new_password') || '');
     const confirmPassword = String(form.get('confirm_password') || '');
@@ -1512,7 +1532,7 @@ function PasswordAdmin() {
         body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
       });
       setDone(true);
-      event.currentTarget.reset();
+      target.reset();
       window.setTimeout(() => { window.location.reload(); }, 600);
     } catch (err: unknown) {
       setError(errorMessage(err));
