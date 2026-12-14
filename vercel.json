@@ -71,6 +71,18 @@
       }
     },
     {
+      "source": "/gallery",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/gallery/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
       "source": "/masterclasses",
       "destination": {
         "service": "client"

@@ -89,10 +89,13 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
         <section className="bg-white py-16">
           <div className="mx-auto max-w-7xl px-5">
             <p className="text-xs font-black uppercase tracking-[.25em] text-[#a47a10]">Moments</p>
-            <h2 className="section-title mt-3">Past Events</h2>
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+              <h2 className="section-title">Gallery Highlights</h2>
+              <a className="font-bold text-emerald-800 underline underline-offset-4" href="/gallery/">View all albums</a>
+            </div>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {content.media.map(item => <figure key={item.id} className="group overflow-hidden rounded-2xl bg-slate-100">
-                <img src={item.image_url} alt={item.title || item.caption || 'Success Africa event'} loading="lazy" decoding="async" className="h-64 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+              {content.media.slice(0, 6).map(item => <figure key={item.id} className="group overflow-hidden rounded-2xl bg-slate-100">
+                <img src={item.image_url} alt={item.title || item.caption || item.category || 'LEC Group event'} loading="lazy" decoding="async" className="h-64 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
                 {(item.title || item.caption) && <figcaption className="p-4"><b>{item.title}</b>{item.caption && <div className="mt-1 text-sm text-slate-500">{item.caption}</div>}</figcaption>}
               </figure>)}
             </div>

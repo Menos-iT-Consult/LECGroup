@@ -51,6 +51,7 @@ export function Header({
   const [open, setOpen] = useState<boolean>(false);
   const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const isProgramsPage = currentPath === '/programs' || currentPath === '/program';
+  const isGalleryPage = currentPath === '/gallery';
   const navClass = (active: boolean) => `${active ? 'nav-link-active' : 'header-link'} text-sm font-bold`;
   return (
     <header className="site-header text-white">
@@ -74,6 +75,7 @@ export function Header({
           {!admin && <>
             <a href="/" className={navClass(currentPath === '/')} aria-current={currentPath === '/' ? 'page' : undefined}>Home</a>
             <a href="/programs/" className={navClass(isProgramsPage)} aria-current={isProgramsPage ? 'page' : undefined}>Programs</a>
+            <a href="/gallery/" className={navClass(isGalleryPage)} aria-current={isGalleryPage ? 'page' : undefined}>Gallery</a>
             <a href="/masterclasses/" className={navClass(currentPath === '/masterclasses')} aria-current={currentPath === '/masterclasses' ? 'page' : undefined}>Masterclasses</a>
             <a href="/partner/" className={navClass(currentPath === '/partner')} aria-current={currentPath === '/partner' ? 'page' : undefined}>Partner With Us</a>
           </>}
@@ -118,6 +120,7 @@ export function Footer() {
           <div className="mt-4 grid gap-3 text-sm text-white/75">
             <a className="hover:text-[#f2c94c]" href="/">Home</a>
             <a className="hover:text-[#f2c94c]" href="/programs/">Programs</a>
+            <a className="hover:text-[#f2c94c]" href="/gallery/">Gallery</a>
             <a className="hover:text-[#f2c94c]" href="/masterclasses/">Masterclasses</a>
             <a className="hover:text-[#f2c94c]" href="/partner/">Partner With Us</a>
           </div>

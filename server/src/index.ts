@@ -447,7 +447,7 @@ app.get('/sitemap.xml', async (_, res, next) => {
       `SELECT slug FROM programs WHERE status='OPEN' ORDER BY created_at DESC`
     );
     const siteUrl = 'https://www.lecgroup.org';
-    const staticPaths = ['/', '/programs/', '/masterclasses/', '/partner/', '/privacy/', '/terms/'];
+    const staticPaths = ['/', '/programs/', '/gallery/', '/masterclasses/', '/partner/', '/privacy/', '/terms/'];
     const locations = [
       ...staticPaths.map(path => new URL(path, siteUrl).toString()),
       ...rows.map(program => new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString())
@@ -554,7 +554,7 @@ app.get('/api/content/home', async (_, res, next) => {
       pool.query(`SELECT * FROM testimonials WHERE published=true ORDER BY sort_order,id`),
       pool.query(`SELECT * FROM itinerary_items WHERE published=true ORDER BY sort_order,date_label`),
       pool.query(`SELECT * FROM impact_stats WHERE published=true ORDER BY sort_order`),
-      pool.query(`SELECT * FROM media_items WHERE published=true ORDER BY sort_order,id`),
+      pool.query(`SELECT * FROM media_items WHERE published=true ORDER BY sort_order,id LIMIT 6`),
       pool.query(`SELECT * FROM faqs WHERE published=true ORDER BY sort_order,id`),
       pool.query(`SELECT * FROM sponsors WHERE published=true ORDER BY sort_order,id`)
     ]);
@@ -567,6 +567,15 @@ app.get('/api/content/home', async (_, res, next) => {
       faqs: faqs.rows,
       sponsors: sponsors.rows
     });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/content/gallery', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id,title,image_url,caption,category FROM media_items WHERE published=true ORDER BY sort_order,id`
+    );
+    res.json(rows);
   } catch (error) { next(error); }
 });
 
@@ -2132,7 +2141,7 @@ app.post('/api/admin/uploads/presign', requireAdmin, requireRoles('SUPER_ADMIN',
       fileName: z.string().trim().min(1).max(255),
       contentType: z.string().regex(/^image\/(jpeg|png|webp|gif|svg\+xml)$/)
     }).parse(req.body);
-    const key = `images/${Date.now()}-${data.fileName.replace(/[^a-zA-Z0-9.-]/g,'-')}`;
+    const key = `images/${crypto.randomUUID()}-${data.fileName.replace(/[^a-zA-Z0-9.-]/g,'-')}`;
     res.json(await getUploadUrl(key, data.contentType));
   } catch (error) { next(error); }
 });

@@ -17,6 +17,7 @@ export default defineConfig({
         scanner: resolve(__dirname, 'scanner/index.html'),
         usher: resolve(__dirname, 'usher/index.html'),
         programs: resolve(__dirname, 'programs/index.html'),
+        gallery: resolve(__dirname, 'gallery/index.html'),
         masterclasses: resolve(__dirname, 'masterclasses/index.html'),
         partner: resolve(__dirname, 'partner/index.html'),
         program: resolve(__dirname, 'program/index.html'),
