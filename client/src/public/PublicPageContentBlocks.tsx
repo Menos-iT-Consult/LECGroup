@@ -78,7 +78,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {content.testimonials.map(item => <article key={item.id} className="card p-6">
               {item.photo_url && <img src={item.photo_url} alt="" loading="lazy" decoding="async" className="h-16 w-16 rounded-full object-cover" />}
-              <blockquote className="mt-4 text-lg leading-8 text-slate-700">“{item.quote}”</blockquote>
+              <blockquote className="testimonial-quote mt-4 text-lg leading-8 text-slate-700">“{item.quote}”</blockquote>
               <div className="mt-5 font-black text-emerald-950">{item.person_name}</div>
               {item.person_role && <div className="text-sm text-slate-500">{item.person_role}</div>}
             </article>)}

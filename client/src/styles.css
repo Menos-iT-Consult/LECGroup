@@ -35,6 +35,7 @@ a { color: inherit; text-decoration: none; }
   border-radius: 20px;
   box-shadow: 0 16px 45px rgba(18,55,42,.08);
 }
+.testimonial-quote { overflow-wrap: anywhere; }
 .input {
   width: 100%;
   border: 1px solid #d9ded9;
