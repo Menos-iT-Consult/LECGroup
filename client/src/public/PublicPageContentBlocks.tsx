@@ -85,7 +85,7 @@ export function PublicPageContentBlocks({ content, settings, pageKey, agenda, sp
           </div>
         </section>
       )}
-      {content.media && content.media.length > 0 && (
+      {pageKey !== 'home' && content.media && content.media.length > 0 && (
         <section className="bg-white py-16">
           <div className="mx-auto max-w-7xl px-5">
             <p className="text-xs font-black uppercase tracking-[.25em] text-[#a47a10]">Moments</p>
