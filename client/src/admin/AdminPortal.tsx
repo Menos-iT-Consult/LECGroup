@@ -1353,15 +1353,19 @@ const imageFieldNames = new Set(['photo_url','image_url','logo_url','banner_url'
 
 function ContentAdmin({ programs }: { programs: Program[] }) {
   const [type, setType] = useState<AdminContentType>('speakers');
+  const [formVersion, setFormVersion] = useState(0);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string>('');
   const refresh = () => api<Array<Record<string, unknown>>>(`/api/admin/content/${type}`).then(setRows).catch(console.error);
-  useEffect(() => { setEditing(null); void refresh(); },[type]);
+  useEffect(() => {
+    setEditing(null);
+    setError('');
+    void refresh();
+  }, [type]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const target = event.currentTarget;
-    const form = new FormData(target);
+    const form = new FormData(event.currentTarget);
     const body: Record<string, unknown> = {
       ...Object.fromEntries(Array.from(form.entries()).map(([key,value]) => [key,String(value)])),
       published: form.has('published'),
@@ -1370,7 +1374,7 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
     setError('');
     try {
       await api(`/api/admin/content/${type}`,{method:'POST',body:JSON.stringify(body)});
-      target.reset();
+      setFormVersion(current => current + 1);
       refresh();
     } catch (error: unknown) { setError(errorMessage(error)); }
   };
@@ -1401,7 +1405,7 @@ function ContentAdmin({ programs }: { programs: Program[] }) {
     <div className="mt-5 grid gap-5">
       <div className="flex flex-wrap gap-2">{([['speakers','Speakers'],['program_agenda','Program Agendas'],['testimonials','Testimonials'],['itinerary_items','Itinerary'],['impact_stats','Impact Stats'],['media_items','Gallery'],['faqs','FAQs'],['sponsors','Sponsors']] as const).map(([value,label]) => <button key={value} onClick={() => setType(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${type===value?'emerald text-white':'border bg-white'}`}>{label}</button>)}</div>
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
-      <form onSubmit={submit} className="card grid gap-3 p-5 md:grid-cols-2">
+      <form key={`${type}-${formVersion}`} onSubmit={submit} className="card grid gap-3 p-5 md:grid-cols-2">
         {type==='speakers' && <><input className="input" name="name" placeholder="Speaker name" required /><input className="input" name="role" placeholder="Role" /><input className="input" name="organization" placeholder="Organization" /><div className="md:col-span-2"><ImagePicker name="photo_url" label="Speaker photo" /></div><textarea className="input md:col-span-2" name="bio" placeholder="Biography" /></>}
         {type==='testimonials' && <><input className="input" name="person_name" placeholder="Person name" required /><input className="input" name="person_role" placeholder="Role" /><div className="md:col-span-2"><ImagePicker name="photo_url" label="Testimonial photo" /></div><textarea className="input md:col-span-2" name="quote" placeholder="Testimonial quote" required /></>}
         {type==='itinerary_items' && <><input className="input" name="date_label" placeholder="Date / location" required /><input className="input" name="time_label" placeholder="Time" /><input className="input" name="title" placeholder="Event title" required /><input className="input" name="venue" placeholder="Venue" /></>}
