@@ -8,6 +8,8 @@ import type { FormQuestion, PaymentSettings, Program, Registration } from '../ty
 import { CustomQuestionFields, collectCustomAnswers } from './CustomQuestionFields';
 
 export function RegistrationModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
+  const isMasterclass = program.type === 'MASTERCLASS';
+  const formKey = isMasterclass ? 'masterclass' : 'registration';
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [method, setMethod] = useState<'MOMO_API' | 'MOMO_FALLBACK'>('MOMO_API');
   const [transactionId, setTransactionId] = useState<string>('');
@@ -20,11 +22,14 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
   const [formQuestionsLoading, setFormQuestionsLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    api<FormQuestion[]>('/api/forms/registration')
+    setFormQuestionsLoading(true);
+    setFormQuestionsError('');
+    setFormQuestions([]);
+    api<FormQuestion[]>(`/api/forms/${formKey}`)
       .then(setFormQuestions)
       .catch(error => setFormQuestionsError(errorMessage(error)))
       .finally(() => setFormQuestionsLoading(false));
-  }, []);
+  }, [formKey]);
 
   const poll = async (id: string): Promise<void> => {
     setStep(2);
@@ -75,7 +80,7 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-3">
       <div className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white">
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <div><p className="text-xs font-black text-amber-600">REGISTER FOR</p><h3 className="font-black">{program.title}</h3></div>
+          <div><p className="text-xs font-black text-amber-600">{isMasterclass ? 'APPLY FOR' : 'REGISTER FOR'}</p><h3 className="font-black">{program.title}</h3></div>
           <button onClick={onClose}><X /></button>
         </div>
         <div className="p-5">
@@ -84,7 +89,7 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
               <input className="input" name="full_name" placeholder="Full name" required />
               <input className="input" name="phone" placeholder="MoMo / phone number" required />
               <input className="input" name="email" type="email" placeholder="Email address" required />
-              {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formQuestionsError}</div>}
+              {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{isMasterclass ? 'Masterclass application questions' : 'Registration questions'} could not be loaded: {formQuestionsError}</div>}
               <CustomQuestionFields fields={formQuestions} />
               {program.is_paid && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
               {program.is_paid && (
@@ -110,7 +115,7 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
                 </div>
               )}
               {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
-              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : 'Continue to Registration'} <ArrowRight size={16}/></button>
+              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : isMasterclass ? 'Continue to Application' : 'Continue to Registration'} <ArrowRight size={16}/></button>
             </form>
           )}
           {step === 2 && (
@@ -124,7 +129,9 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
           {step === 3 && registration && (
             <div className="text-center">
               <div className={`mx-auto grid h-14 w-14 place-items-center rounded-full ${['FREE','PAID'].includes(registration.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}><CheckCircle2 /></div>
-              <h3 className="mt-3 text-2xl font-black">{['FREE','PAID'].includes(registration.payment_status) ? 'Registration Confirmed' : 'Pending Verification'}</h3>
+              <h3 className="mt-3 text-2xl font-black">{isMasterclass
+                ? ['FREE','PAID'].includes(registration.payment_status) ? 'Application Confirmed' : 'Application Received'
+                : ['FREE','PAID'].includes(registration.payment_status) ? 'Registration Confirmed' : 'Pending Verification'}</h3>
               <p className="mt-1 text-sm text-slate-500">{program.title}</p>
               <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
               <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>

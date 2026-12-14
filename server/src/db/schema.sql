@@ -153,14 +153,14 @@ ALTER TABLE volunteer_applications ADD CONSTRAINT volunteer_applications_status_
   CHECK (status IN ('NEW','REVIEWING','APPROVED','DECLINED'));
 
 CREATE TABLE IF NOT EXISTS form_definitions (
-  form_key VARCHAR PRIMARY KEY CHECK (form_key IN ('registration','partner','volunteer')),
+  form_key VARCHAR PRIMARY KEY CHECK (form_key IN ('registration','masterclass','partner','volunteer')),
   fields JSONB NOT NULL DEFAULT '[]',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE form_definitions DROP CONSTRAINT IF EXISTS form_definitions_form_key_check;
 ALTER TABLE form_definitions ADD CONSTRAINT form_definitions_form_key_check
-  CHECK (form_key IN ('registration','partner','volunteer'));
+  CHECK (form_key IN ('registration','masterclass','partner','volunteer'));
 
 INSERT INTO form_definitions (form_key,fields) VALUES
 ('registration','[
@@ -168,6 +168,7 @@ INSERT INTO form_definitions (form_key,fields) VALUES
   {"id":"level_or_role","label":"Level or role","type":"short_text","required":false,"options":[]}
 ]'),
 ('partner','[]'),
+('masterclass','[]'),
 ('volunteer','[]')
 ON CONFLICT (form_key) DO NOTHING;
 

@@ -210,7 +210,7 @@ const formQuestionSchema = z.object({
   options: z.array(z.string().trim().min(1).max(120)).max(30)
 });
 
-type FormKey = 'registration' | 'partner' | 'volunteer';
+type FormKey = 'registration' | 'masterclass' | 'partner' | 'volunteer';
 
 const httpUrlSchema = z.string().trim().url().refine(value => /^https?:\/\//i.test(value), 'URL must use HTTP or HTTPS');
 const imageUrlSchema = z.union([httpUrlSchema, z.string().trim().regex(/^\/(?!\/).+/, 'Use an absolute URL or a site-relative path')]);
@@ -354,13 +354,13 @@ app.get('/api/health', async (_, res) => {
 
 app.get('/api/forms/:formKey', async (req, res, next) => {
   try {
-    const key = z.enum(['registration','partner','volunteer']).parse(req.params.formKey);
+    const key = z.enum(['registration','masterclass','partner','volunteer']).parse(req.params.formKey);
     const { rows } = await pool.query('SELECT fields FROM form_definitions WHERE form_key=$1', [key]);
     res.json(rows[0]?.fields || []);
   } catch (error) { next(error); }
 });
 
-const formKeySchema = z.enum(['registration','partner','volunteer']);
+const formKeySchema = z.enum(['registration','masterclass','partner','volunteer']);
 
 function validateFormFields(fieldsValue: unknown): Array<z.infer<typeof formQuestionSchema>> {
   const fields = z.array(formQuestionSchema).max(30).parse(fieldsValue);
@@ -420,7 +420,7 @@ app.put('/api/admin/forms/:formKey', requireAdmin, requireRoles('SUPER_ADMIN','P
 app.put('/api/admin/forms', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
-      form_keys: z.array(formKeySchema).min(1).max(3)
+      form_keys: z.array(formKeySchema).min(1).max(4)
     }).parse(req.body);
     if (new Set(data.form_keys).size !== data.form_keys.length) {
       return res.status(400).json({ error: 'Form targets must be unique' });
@@ -810,10 +810,11 @@ const registrationSchema = z.object({
 app.post('/api/registrations', async (req, res, next) => {
   try {
     const data = registrationSchema.parse(req.body);
-    const customAnswers = await validateCustomAnswers('registration', data.custom_answers);
     const programResult = await pool.query<ProgramRecord>('SELECT * FROM programs WHERE id=$1', [data.program_id]);
     if (!programResult.rows.length) return res.status(404).json({ error: 'Program not found' });
     const program = programResult.rows[0];
+    const formKey = program.type === 'MASTERCLASS' ? 'masterclass' : 'registration';
+    const customAnswers = await validateCustomAnswers(formKey, data.custom_answers);
     const count = await pool.query(`SELECT COUNT(*)::int FROM registrations WHERE program_id=$1 AND payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')`, [program.id]);
     if (Number(count.rows[0].count) >= program.capacity) return res.status(409).json({ error: 'This program is full' });
     let discountAmount = 0;
@@ -1831,6 +1832,7 @@ app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADM
     const params = [];
     if (req.query.program_id) { params.push(req.query.program_id); conditions.push(`r.program_id=$${params.length}`); }
     if (req.query.payment_status) { params.push(req.query.payment_status); conditions.push(`r.payment_status=$${params.length}`); }
+    if (req.query.program_type) { params.push(req.query.program_type); conditions.push(`p.type=$${params.length}`); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
     res.setHeader('Content-Type','text/csv');
@@ -2148,7 +2150,7 @@ app.post('/api/admin/uploads/presign', requireAdmin, requireRoles('SUPER_ADMIN',
 
 app.get('/api/admin/registrations', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT r.*,p.title,p.slug FROM registrations r JOIN programs p ON p.id=r.program_id ORDER BY r.created_at DESC`);
+    const { rows } = await pool.query(`SELECT r.*,p.title,p.slug,p.type AS program_type FROM registrations r JOIN programs p ON p.id=r.program_id ORDER BY r.created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
 });

@@ -17,7 +17,7 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
 
 const choiceQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice', 'dropdown'];
 
-type AdminFormKey = 'registration' | 'partner' | 'volunteer';
+type AdminFormKey = 'registration' | 'masterclass' | 'partner' | 'volunteer';
 
 export function FormBuilderAdmin() {
   const [formKey, setFormKey] = useState<AdminFormKey>('registration');
@@ -39,9 +39,17 @@ export function FormBuilderAdmin() {
     catch (err: unknown) { setError(errorMessage(err)); }
     finally { setLoading(false); }
   };
+  const activeFormKey = targetMode === 'one' ? formKey : selectedFormKeys[0];
   useEffect(() => {
-    void load(targetMode === 'one' ? formKey : selectedFormKeys[0]);
-  }, [formKey, targetMode]);
+    if (!activeFormKey) {
+      setLoading(false);
+      setFields([]);
+      setError('Select at least one form to edit.');
+      setNotice('');
+      return;
+    }
+    void load(activeFormKey);
+  }, [activeFormKey]);
 
   const updateField = (id: string, patch: Partial<FormQuestion>) => {
     setFields(current => current.map(field => field.id === id ? { ...field, ...patch } : field));
@@ -102,6 +110,10 @@ export function FormBuilderAdmin() {
     setNotice('');
     try {
       const formKeys = targetMode === 'one' ? [formKey] : selectedFormKeys;
+      if (!formKeys.length) {
+        setError('Select at least one form to save.');
+        return;
+      }
       const saved = await api<Record<string, FormQuestion[]>>('/api/admin/forms', {
         method: 'PUT',
         body: JSON.stringify({ form_keys: formKeys, fields: normalizedFields })
@@ -109,6 +121,7 @@ export function FormBuilderAdmin() {
       setFields(saved[formKeys[0]]);
       const names: Record<AdminFormKey, string> = {
         registration: 'Program registration',
+        masterclass: 'Masterclass application',
         partner: 'Partner / sponsorship inquiry',
         volunteer: 'Volunteer application'
       };
@@ -136,6 +149,7 @@ export function FormBuilderAdmin() {
         <div>
           <h2 className="text-xl font-black">Form Builder</h2>
           <p className="mt-1 text-sm text-slate-500">Choose what to ask and which answer format to use.</p>
+          {formKey === 'masterclass' && <p className="mt-2 text-xs text-slate-500">Masterclass application questions are separate from summit registration questions.</p>}
           {formKey === 'volunteer' && <p className="mt-2 text-xs text-slate-500">Volunteer contact and application fields stay in place; these questions are added to the volunteer form.</p>}
         </div>
         <div className="grid gap-3 sm:min-w-72">
@@ -153,6 +167,7 @@ export function FormBuilderAdmin() {
             <label className="grid gap-1 text-sm font-bold">Form
               <select className="input" value={formKey} onChange={event => setFormKey(event.target.value as AdminFormKey)}>
                 <option value="registration">Program registration</option>
+                <option value="masterclass">Masterclass application</option>
                 <option value="partner">Partner / sponsorship inquiry</option>
                 <option value="volunteer">Volunteer application</option>
               </select>
@@ -162,6 +177,10 @@ export function FormBuilderAdmin() {
               <label className="flex items-center gap-2 text-sm font-bold">
                 <input type="checkbox" checked={selectedFormKeys.includes('registration')} onChange={() => toggleTarget('registration')} />
                 Program registration
+              </label>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={selectedFormKeys.includes('masterclass')} onChange={() => toggleTarget('masterclass')} />
+                Masterclass application
               </label>
               <label className="flex items-center gap-2 text-sm font-bold">
                 <input type="checkbox" checked={selectedFormKeys.includes('partner')} onChange={() => toggleTarget('partner')} />

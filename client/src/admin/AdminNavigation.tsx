@@ -8,13 +8,14 @@ export const adminTabs = [
   { id: 'overview', label: 'Overview', detail: 'Dashboard summary', Icon: MonitorCheck },
   { id: 'inbox', label: 'Needs attention', detail: 'Pending operational work', Icon: Ticket },
   { id: 'attendees', label: 'Attendees', detail: 'Registrations & verification', Icon: Users },
+  { id: 'masterclass-applications', label: 'Masterclass applications', detail: 'Review masterclass applicants', Icon: GraduationCap },
   { id: 'waitlist', label: 'Waitlist', detail: 'Waiting list entries', Icon: Users },
   { id: 'volunteers', label: 'Volunteer applications', detail: 'Review volunteer applicants', Icon: UserCheck },
   { id: 'programs', label: 'Programs', detail: 'Programs & masterclasses', Icon: GraduationCap },
   { id: 'pages', label: 'Pages', detail: 'Page content & calls to action', Icon: MonitorCheck },
   { id: 'content', label: 'Speakers & media', detail: 'Site content and media', Icon: MonitorCheck },
   { id: 'partners', label: 'Partner inquiries', detail: 'Sponsorship requests', Icon: Landmark },
-  { id: 'forms', label: 'Form builder', detail: 'Registration questions', Icon: MessageSquareText },
+  { id: 'forms', label: 'Form builder', detail: 'Registration & application forms', Icon: MessageSquareText },
   { id: 'refunds', label: 'Refund requests', detail: 'Review refund requests', Icon: Ticket },
   { id: 'promo', label: 'Promo codes', detail: 'Manage discounts', Icon: Ticket },
   { id: 'sms', label: 'SMS broadcast', detail: 'Message delegates', Icon: MessageSquareText },
@@ -33,13 +34,13 @@ export type AdminRole = 'SUPER_ADMIN' | 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE';
 
 const roleTabs: Record<AdminRole, AdminTab[]> = {
   SUPER_ADMIN: adminTabs.map(tab => tab.id),
-  PROGRAM_ADMIN: ['overview','inbox','attendees','waitlist','volunteers','programs','pages','content','partners','forms','sms','notifications','reports','password'],
+  PROGRAM_ADMIN: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers','programs','pages','content','partners','forms','sms','notifications','reports','password'],
   USHER: [],
   FINANCE: ['overview','inbox','attendees','refunds','promo','settings','notifications','reports','password']
 };
 
 export const adminGroups = [
-  { label: 'Operations', ids: ['overview','inbox','attendees','waitlist','volunteers'] as AdminTab[] },
+  { label: 'Operations', ids: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers'] as AdminTab[] },
   { label: 'Programs & content', ids: ['programs','pages','content','partners','forms'] as AdminTab[] },
   { label: 'Support & finance', ids: ['refunds','promo','sms','notifications','reports'] as AdminTab[] },
   { label: 'System', ids: ['readiness','roles','audit','metadata','settings','password'] as AdminTab[] }

@@ -45,7 +45,7 @@ The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API 
 
 Set `ADMIN_EMAIL` and `ADMIN_DEFAULT_PASSWORD` before seeding. The seed script activates that email as a super admin. Active emails in **Admin Roles** can sign in with the shared admin password. If updating an existing deployment, set `ADMIN_EMAIL` and rerun `npm run db:seed`; an existing password is preserved. Change the default password after the initial setup. The scanner and `/api/admin/*` routes require the admin session cookie or bearer JWT.
 
-Use the admin dashboard's **Form Builder** to add questions to program registration and partner inquiries. Questions support short answers, paragraphs, email, number, date, single choice, multiple choice, dropdown, and checkbox answers. Required system fields (such as contact and payment details) remain part of the relevant form.
+Use the admin dashboard's **Form Builder** to configure separate questions for summit registration, masterclass applications, partner inquiries, and volunteer applications. Questions support short answers, paragraphs, email, number, date, single choice, multiple choice, dropdown, and checkbox answers. Required system fields (such as contact and payment details) remain part of the relevant form.
 
 Use **Page Content** to edit page copy, footer social links, and attendee message templates. Use **Speakers & Media** to manage speaker profiles and assignments, program agendas, FAQs, testimonials, impact statistics, gallery images, and sponsor logos, including public visibility and display order.
 

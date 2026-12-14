@@ -129,6 +129,7 @@ export interface FormQuestion {
 
 export interface CustomForms {
   registration: FormQuestion[];
+  masterclass: FormQuestion[];
   partner: FormQuestion[];
   volunteer: FormQuestion[];
 }
@@ -153,6 +154,7 @@ export interface Registration {
   custom_answers?: Record<string, unknown> | null;
   title?: string;
   slug?: string;
+  program_type?: ProgramType;
   status?: 'VALID' | 'USED' | 'PENDING_VERIFY' | 'PENDING_API';
 }
 

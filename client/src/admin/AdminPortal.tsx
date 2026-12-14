@@ -12,6 +12,7 @@ import { AdminInbox } from './AdminInbox';
 import { AdminNotifications } from './AdminNotifications';
 import { AdminReports } from './AdminReports';
 import { SubmissionAnswers } from './SubmissionAnswers';
+import { AdminMasterclassApplications } from './AdminMasterclassApplications';
 import { SetPasswordForm, PasswordAdmin } from './AdminPassword';
 import { FormBuilderAdmin } from './AdminFormBuilder';
 import { ProgramAdmin, PageSettingsAdmin } from './AdminProgramManagement';
@@ -37,12 +38,14 @@ export function AdminPortal() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [settings, setSettings] = useState<PaymentSettings>({});
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
-  const [formQuestions, setFormQuestions] = useState<Record<'registration' | 'partner' | 'volunteer', FormQuestion[]>>({
+  const [formQuestions, setFormQuestions] = useState<Record<'registration' | 'masterclass' | 'partner' | 'volunteer', FormQuestion[]>>({
     registration: [],
+    masterclass: [],
     partner: [],
     volunteer: []
   });
   const [search, setSearch] = useState<string>('');
+  const [attendeeProgramFilter, setAttendeeProgramFilter] = useState('ALL');
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -111,14 +114,15 @@ export function AdminPortal() {
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
     Promise.all([
       api<FormQuestion[]>('/api/forms/registration'),
+      api<FormQuestion[]>('/api/forms/masterclass'),
       api<FormQuestion[]>('/api/forms/partner'),
       api<FormQuestion[]>('/api/forms/volunteer')
     ])
-      .then(([registration, partner, volunteer]) => setFormQuestions({ registration, partner, volunteer }))
+      .then(([registration, masterclass, partner, volunteer]) => setFormQuestions({ registration, masterclass, partner, volunteer }))
       .catch(console.error);
   }, [authenticated, role]);
 
-  useEffect(() => setPage(1), [search]);
+  useEffect(() => setPage(1), [search, attendeeProgramFilter]);
 
   useEffect(() => {
     const navigate = (event: Event) => {
@@ -168,7 +172,18 @@ export function AdminPortal() {
     await api<Registration>(`/api/admin/registrations/${id}/approve-payment`, { method: 'PATCH' });
     refresh();
   };
-  const filtered = registrations.filter(registration => `${registration.full_name} ${registration.phone} ${registration.ticket_code} ${registration.title}`.toLowerCase().includes(search.toLowerCase()));
+  const programOptions = new Map<string, string>();
+  programs.forEach(program => programOptions.set(program.id, program.title));
+  registrations.forEach(registration => {
+    if (registration.title && !programOptions.has(registration.program_id)) {
+      programOptions.set(registration.program_id, registration.title);
+    }
+  });
+  const filtered = registrations.filter(registration =>
+    (attendeeProgramFilter === 'ALL' || registration.program_id === attendeeProgramFilter)
+    && `${registration.full_name} ${registration.phone} ${registration.ticket_code} ${registration.title}`.toLowerCase().includes(search.toLowerCase())
+  );
+  const masterclassApplications = registrations.filter(registration => registration.program_type === 'MASTERCLASS');
   const pageSize = 10;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pagedRegistrations = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -179,7 +194,7 @@ export function AdminPortal() {
       role={role}
       open={sidebarOpen}
       activeTab={activeTab}
-      resultCount={tab === 'attendees' ? filtered.length : undefined}
+      resultCount={tab === 'attendees' ? filtered.length : tab === 'masterclass-applications' ? masterclassApplications.length : undefined}
       onToggle={() => setSidebarOpen(value => !value)}
       onClose={() => setSidebarOpen(false)}
       onChange={setTab}
@@ -191,7 +206,14 @@ export function AdminPortal() {
           <div className="mt-5 card overflow-hidden">
             <div className="flex flex-col justify-between gap-3 border-b p-4 md:flex-row">
               <div className="relative max-w-md"><Search className="absolute left-3 top-3 text-slate-400" size={18}/><input className="input pl-10" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, phone or ticket"/></div>
-              <a className="btn btn-outline" href="/api/admin/registrations/export" target="_blank">Export CSV</a>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <label className="sr-only" htmlFor="attendee-program-filter">Filter by program</label>
+                <select id="attendee-program-filter" className="input sm:max-w-64" value={attendeeProgramFilter} onChange={event => setAttendeeProgramFilter(event.target.value)}>
+                  <option value="ALL">All programs</option>
+                  {Array.from(programOptions, ([id, title]) => <option key={id} value={id}>{title}</option>)}
+                </select>
+                <a className="btn btn-outline" href={attendeeProgramFilter === 'ALL' ? '/api/admin/registrations/export' : `/api/admin/registrations/export?program_id=${encodeURIComponent(attendeeProgramFilter)}`} target="_blank" rel="noopener noreferrer">Export CSV</a>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -221,6 +243,7 @@ export function AdminPortal() {
           </div>
         )}
         {tab === 'waitlist' && <WaitlistAdmin />}
+        {tab === 'masterclass-applications' && <AdminMasterclassApplications rows={masterclassApplications} programs={programs} formQuestions={formQuestions.masterclass} onApprove={approve} />}
         {tab === 'volunteers' && <VolunteerApplicationsAdmin formQuestions={formQuestions.volunteer} />}
         {tab === 'readiness' && <ReadinessAdmin />}
         {tab === 'programs' && <ProgramAdmin programs={programs} refresh={() => api<Program[]>('/api/admin/programs').then(setPrograms)} />}
