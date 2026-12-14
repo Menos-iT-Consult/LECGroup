@@ -105,32 +105,15 @@ export function GalleryPage() {
                     onClick={() => openAlbum(album.name)}
                     aria-label={`Open ${album.name} album with ${album.images.length} photos`}
                   >
-                    <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100">
-                      {album.images.slice(0, 3).map((image, index, coverImages) => {
-                        const depth = index - (coverImages.length - 1);
-                        return (
-                          <img
-                            key={image.id}
-                            src={image.image_url}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="absolute left-1/2 top-1/2 h-[84%] w-[84%] rounded-xl border-4 border-white object-cover shadow-xl"
-                            style={{
-                              zIndex: index + 1,
-                              transform: `translate(-50%, -50%) rotate(${depth * 6}deg) translate(${depth * 10}px, ${depth * -4}px)`
-                            }}
-                          />
-                        );
-                      })}
-                      <span className="absolute bottom-3 right-3 z-10 rounded-full bg-[#0b2a20]/90 px-3 py-1 text-xs font-bold text-white">
-                        {album.images.length} {album.images.length === 1 ? 'photo' : 'photos'}
-                      </span>
+                    <div className="gallery-album-stack">
+                      <div className="gallery-album-stack-cover">
+                        <img src={album.images[0].image_url} alt="" loading="lazy" decoding="async" />
+                      </div>
                     </div>
                     <div className="mt-4 flex items-center justify-between gap-3">
                       <span className="min-w-0">
                         <span className="block truncate text-lg font-black text-emerald-950">{album.name}</span>
-                        <span className="mt-1 block text-sm text-slate-500">Open album</span>
+                        <span className="mt-1 block text-sm text-slate-500">{album.images.length} {album.images.length === 1 ? 'photo' : 'photos'} · Open album</span>
                       </span>
                       <ArrowRight size={20} className="shrink-0 text-emerald-800 transition-transform group-hover:translate-x-1" aria-hidden="true" />
                     </div>
