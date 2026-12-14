@@ -40,6 +40,17 @@ const htmlEscape = (value: string): string => {
   return value.replace(/[&"'<>]/g, character => entities[character]);
 };
 
+const xmlEscape = (value: string): string => {
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '"': '&quot;',
+    "'": '&apos;',
+    '<': '&lt;',
+    '>': '&gt;'
+  };
+  return value.replace(/[&"'<>]/g, character => entities[character]);
+};
+
 const ticketCode = (): string => `SAS-2027-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 const slugifyProgramName = (name: string): string =>
   name.normalize('NFKD')
@@ -182,7 +193,7 @@ async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FIN
     [tokenHash,email,role]
   );
   if (!rows.length) throw new Error('Admin account not found');
-  const baseUrl = (process.env.CLIENT_URL || 'https://lecgroup.org').replace(/\/$/, '');
+  const baseUrl = (process.env.CLIENT_URL || 'https://www.lecgroup.org').replace(/\/$/, '');
   const setupUrl = `${baseUrl}/admin/?set-password=${encodeURIComponent(token)}`;
   return sendTrackedEmail(
     email,
@@ -425,6 +436,28 @@ app.get('/api/programs', async (_, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/sitemap.xml', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query<{ slug: string }>(
+      `SELECT slug FROM programs WHERE status='OPEN' ORDER BY created_at DESC`
+    );
+    const siteUrl = 'https://www.lecgroup.org';
+    const staticPaths = ['/', '/programs/', '/masterclasses/', '/partner/', '/privacy/', '/terms/'];
+    const locations = [
+      ...staticPaths.map(path => new URL(path, siteUrl).toString()),
+      ...rows.map(program => new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString())
+    ];
+    const entries = locations
+      .map(location => `  <url><loc>${xmlEscape(location)}</loc></url>`)
+      .join('\n');
+
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600');
+    res.type('application/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>`
+    );
+  } catch (error) { next(error); }
+});
+
 app.get('/api/share/program/:slug', async (req, res, next) => {
   try {
     const { rows } = await pool.query<ProgramRecord>(
@@ -434,7 +467,7 @@ app.get('/api/share/program/:slug', async (req, res, next) => {
     if (!rows.length) return res.status(404).type('text').send('Program not found');
 
     const program = rows[0];
-    const siteUrl = new URL(process.env.CLIENT_URL || 'https://lecgroup.org').origin;
+    const siteUrl = new URL(process.env.CLIENT_URL || 'https://www.lecgroup.org').origin;
     const programUrl = new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString();
     const fallbackImageUrl = new URL('/images/LEC-logo.png', siteUrl).toString();
     let imageUrl = fallbackImageUrl;
@@ -2102,6 +2135,45 @@ app.get('/api/admin/registrations', requireAdmin, requireRoles('SUPER_ADMIN','FI
     const { rows } = await pool.query(`SELECT r.*,p.title,p.slug FROM registrations r JOIN programs p ON p.id=r.program_id ORDER BY r.created_at DESC`);
     res.json(rows);
   } catch (error) { next(error); }
+});
+
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.status(404).type('html').send(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Page Not Found | LEC Group</title>
+    <style>
+      @font-face { font-family: "Chinese Rocks Rg"; src: url("/fonts/chinese-rocks-rg.otf") format("opentype"); font-display: swap; }
+      * { box-sizing: border-box; }
+      body { display: grid; min-height: 100vh; margin: 0; padding: 24px; place-items: center; background: #f7f5ef; color: #163126; font-family: Arial, sans-serif; }
+      main { width: min(100%, 680px); padding: clamp(32px, 7vw, 64px); border: 1px solid #e3e7e2; border-radius: 28px; background: #fff; box-shadow: 0 24px 80px rgba(11,42,32,.09); text-align: center; }
+      img { width: 132px; height: auto; }
+      .eyebrow { margin: 36px 0 10px; color: #94700d; font-size: 12px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+      h1 { margin: 0; color: #12372a; font-family: "Chinese Rocks Rg", Arial, sans-serif; font-size: clamp(42px, 9vw, 68px); font-weight: 400; line-height: 1; }
+      p { max-width: 430px; margin: 18px auto 28px; color: #64736a; line-height: 1.7; }
+      nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+      nav a { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; padding: 0 20px; border: 1px solid #12372a; border-radius: 999px; color: #12372a; font-size: 14px; font-weight: 700; text-decoration: none; }
+      nav a:first-child { background: #12372a; color: #fff; }
+      a:focus-visible { outline: 3px solid #f2c94c; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="/" aria-label="LEC Group home"><img src="/images/LEC-logo.svg" alt="LEC Group"></a>
+      <div class="eyebrow">Error 404</div>
+      <h1>We can't find that page</h1>
+      <p>The link may be out of date, or the page may have moved. Explore our programs or return to the homepage.</p>
+      <nav aria-label="Helpful links"><a href="/">Go to homepage</a><a href="/programs/">Explore programs</a></nav>
+    </main>
+  </body>
+</html>`);
 });
 
 const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {

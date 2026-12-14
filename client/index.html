@@ -7,19 +7,30 @@
     <meta name="description" content="LEC Group inspires greatness through leadership summits, mentorship and practical masterclasses across Africa." />
     <link rel="icon" type="image/svg+xml" href="/images/LEC-logo.svg" />
     <link rel="preload" href="/fonts/chinese-rocks-rg.otf" as="font" type="font/otf" crossorigin />
-    <link rel="preload" href="/images/hero-banner.png" as="image" />
-    <link rel="canonical" href="https://lecgroup.org/" />
+    <script>
+      if (window.location.pathname === '/' || window.location.pathname === '/index.html') {
+        const heroPreload = document.createElement('link');
+        heroPreload.rel = 'preload';
+        heroPreload.as = 'image';
+        heroPreload.href = '/images/hero-banner.png';
+        document.head.append(heroPreload);
+      }
+    </script>
+    <link rel="canonical" href="https://www.lecgroup.org/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="LEC Group" />
-    <meta property="og:url" content="https://lecgroup.org/" />
+    <meta property="og:url" content="https://www.lecgroup.org/" />
     <meta property="og:title" content="LEC Group | Leadership Summits &amp; Masterclasses" />
     <meta property="og:description" content="LEC Group inspires greatness through leadership summits, mentorship and practical masterclasses across Africa." />
-    <meta property="og:image" content="https://lecgroup.org/images/LEC-logo.png" />
+    <meta property="og:image" content="https://www.lecgroup.org/images/LEC-logo.png" />
     <meta property="og:image:alt" content="LEC Group logo" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="LEC Group | Leadership Summits &amp; Masterclasses" />
     <meta name="twitter:description" content="LEC Group inspires greatness through leadership summits, mentorship and practical masterclasses across Africa." />
-    <meta name="twitter:image" content="https://lecgroup.org/images/LEC-logo.png" />
+    <meta name="twitter:image" content="https://www.lecgroup.org/images/LEC-logo.png" />
+    <script type="application/ld+json">
+      {"@context":"https://schema.org","@type":"Organization","name":"LEC Group","url":"https://www.lecgroup.org/","logo":"https://www.lecgroup.org/images/LEC-logo.png"}
+    </script>
     <title>LEC Group | Leadership Summits &amp; Masterclasses</title>
   </head>
   <body>

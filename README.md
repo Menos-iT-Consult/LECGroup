@@ -69,11 +69,11 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
 
 ### Vercel
 
-- Import the repository root as a Vercel project. `vercel.json` defines two services: the Vite client (`client`) and Express API (`server`). Requests under `/api/*` go to the server; all other paths go to the client. The existing public API paths stay unchanged.
+- Import the repository root as a Vercel project. `vercel.json` defines two services: the Vite client (`client`) and Express API (`server`). Public page and asset paths go to the client, `/api/*` and `/sitemap.xml` go to the server, and unknown paths return the branded 404. Add a client rewrite when introducing another top-level page.
 - The client keeps matching Linux x64 optional native packages for Rollup, Tailwind CSS and Lightning CSS in its dependency manifest. Keep these versions aligned with their parent packages when upgrading; this avoids npm's platform-specific optional-dependency lockfile issue on Vercel.
 - Set the environment variables from `.env.example` in Vercel Project Settings. `NODE_ENV=production` is managed by Vercel.
-- Add `lecgroup.org` to the Vercel project's Domains settings and make it the primary domain. If also adding `www.lecgroup.org`, configure it to redirect to the apex domain. Follow the DNS records Vercel displays at the domain registrar and wait for its TLS certificate to become active.
-- Set `CLIENT_URL=https://lecgroup.org` in Vercel Project Settings. This is used for email links, social previews and CORS.
+- Add `www.lecgroup.org` to the Vercel project's Domains settings and make it the primary domain. Configure `lecgroup.org` to redirect to `www.lecgroup.org`. Follow the DNS records Vercel displays at the domain registrar and wait for its TLS certificate to become active.
+- Set `CLIENT_URL=https://www.lecgroup.org` in Vercel Project Settings. This is used for email links, social previews and CORS.
 - Set `R2_PUBLIC_URL=https://media.lecgroup.org` and configure `media.lecgroup.org` as the bucket's R2 custom domain before using it.
 - `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
 - Set a unique `CRON_SECRET` in Vercel to authorize the daily event reminder/follow-up job. Scheduled texts require an opted-in attendee, program start/end dates, and an active mNotify key.
@@ -84,7 +84,8 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
   npm run db:migrate
   npm run db:seed
   ```
-- Set `MOMO_CALLBACK_URL=https://lecgroup.org/api/momo/webhook`.
+- Set `MOMO_CALLBACK_URL=https://www.lecgroup.org/api/momo/webhook`.
 - After setting production environment variables, run `npm run r2:cors --workspace=server` to update the Cloudflare R2 bucket's allowed origins for the new domain.
+- The client provides a custom `404.html` and `robots.txt`; `/sitemap.xml` is generated from public pages and open programs. After deployment, submit `https://www.lecgroup.org/sitemap.xml` in Google Search Console.
 - Use **Launch readiness** in the admin dashboard to review required configuration presence. It does not send provider test messages; test payment, email, SMS, and scheduled jobs with production test accounts before launch.
 - Cookie controls currently cover essential cookies only; no optional analytics tracking is enabled.

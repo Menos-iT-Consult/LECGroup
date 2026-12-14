@@ -35,9 +35,207 @@
       }
     },
     {
-      "source": "/(.*)",
+      "source": "/sitemap.xml",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/",
       "destination": {
         "service": "client"
+      }
+    },
+    {
+      "source": "/program",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/program/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/programs",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/programs/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/masterclasses",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/masterclasses/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/partner",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/partner/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/privacy",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/privacy/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/terms",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/terms/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/cookies",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/cookies/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/admin",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/usher",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/usher/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/scanner",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/scanner/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/assets/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/fonts/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/images/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/robots.txt",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/404.html",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/@vite/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/@react-refresh",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/@id/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/@fs/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/src/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/node_modules/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "server"
       }
     }
   ]

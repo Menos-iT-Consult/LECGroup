@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#12372a" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Page Not Found | LEC Group</title>
+    <style>
+      @font-face {
+        font-family: "Chinese Rocks Rg";
+        src: url("/fonts/chinese-rocks-rg.otf") format("opentype");
+        font-display: swap;
+      }
+
+      :root {
+        color: #163126;
+        background: #f7f5ef;
+        font-family: Arial, sans-serif;
+        font-synthesis: none;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        display: grid;
+        min-height: 100vh;
+        margin: 0;
+        padding: 24px;
+        place-items: center;
+      }
+
+      main {
+        width: min(100%, 680px);
+        padding: clamp(32px, 7vw, 64px);
+        border: 1px solid #e3e7e2;
+        border-radius: 28px;
+        background: #fff;
+        box-shadow: 0 24px 80px rgba(11, 42, 32, .09);
+        text-align: center;
+      }
+
+      .brand { display: inline-block; padding: 0; border: 0; }
+      .brand img { width: 132px; height: auto; }
+      .eyebrow {
+        margin: 36px 0 10px;
+        color: #94700d;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: .2em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 0;
+        color: #12372a;
+        font-family: "Chinese Rocks Rg", Arial, sans-serif;
+        font-size: clamp(42px, 9vw, 68px);
+        font-weight: 400;
+        line-height: 1;
+      }
+      .message {
+        max-width: 430px;
+        margin: 18px auto 28px;
+        color: #64736a;
+        line-height: 1.7;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+      }
+      .actions a {
+        display: inline-flex;
+        min-height: 46px;
+        align-items: center;
+        justify-content: center;
+        padding: 0 20px;
+        border: 1px solid #12372a;
+        border-radius: 999px;
+        color: #12372a;
+        font-size: 14px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .actions a:first-child {
+        background: #12372a;
+        color: #fff;
+      }
+      a:focus-visible { outline: 3px solid #f2c94c; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="/" aria-label="LEC Group home">
+        <img src="/images/LEC-logo.svg" alt="LEC Group" />
+      </a>
+      <p class="eyebrow">Error 404</p>
+      <h1>We can't find that page</h1>
+      <p class="message">The link may be out of date, or the page may have moved. Explore our programs or return to the homepage.</p>
+      <nav class="actions" aria-label="Helpful links">
+        <a href="/">Go to homepage</a>
+        <a href="/programs/">Explore programs</a>
+      </nav>
+    </main>
+  </body>
+</html>

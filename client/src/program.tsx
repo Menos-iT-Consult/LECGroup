@@ -13,6 +13,116 @@ const api = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
   return data as T;
 };
 
+const canonicalSiteUrl = 'https://www.lecgroup.org';
+
+function setMetaTag(attribute: 'name' | 'property', key: string, content: string) {
+  let tag = Array.from(document.head.querySelectorAll('meta'))
+    .find(candidate => candidate.getAttribute(attribute) === key);
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.setAttribute(attribute, key);
+    document.head.append(tag);
+  }
+  tag.setAttribute('content', content);
+}
+
+function updateProgramMetadata(program: Program) {
+  const canonicalUrl = new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, canonicalSiteUrl).toString();
+  const description = (program.description?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+    || `${program.type === 'SUMMIT' ? 'Success Africa Summit' : 'LEC Masterclass'} by LEC Group.`)
+    .slice(0, 160);
+  const fallbackImageUrl = new URL('/images/LEC-logo.png', canonicalSiteUrl).toString();
+  let imageUrl = fallbackImageUrl;
+  if (program.banner_url) {
+    try {
+      const candidateImageUrl = new URL(program.banner_url, canonicalSiteUrl);
+      if (candidateImageUrl.protocol === 'https:') imageUrl = candidateImageUrl.toString();
+    } catch (error) {
+      console.error('Unable to create SEO metadata for the program banner', error);
+    }
+  }
+
+  document.title = `${program.title} | LEC Group`;
+  const canonicalLink = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    || document.createElement('link');
+  canonicalLink.rel = 'canonical';
+  canonicalLink.href = canonicalUrl;
+  if (!canonicalLink.isConnected) document.head.append(canonicalLink);
+
+  setMetaTag('name', 'description', description);
+  setMetaTag('name', 'robots', program.status === 'DRAFT' ? 'noindex, nofollow' : 'index, follow');
+  setMetaTag('property', 'og:type', 'website');
+  setMetaTag('property', 'og:site_name', 'LEC Group');
+  setMetaTag('property', 'og:title', document.title);
+  setMetaTag('property', 'og:description', description);
+  setMetaTag('property', 'og:url', canonicalUrl);
+  setMetaTag('property', 'og:image', imageUrl);
+  setMetaTag('property', 'og:image:alt', `${program.title} | LEC Group`);
+  setMetaTag('name', 'twitter:card', 'summary_large_image');
+  setMetaTag('name', 'twitter:title', document.title);
+  setMetaTag('name', 'twitter:description', description);
+  setMetaTag('name', 'twitter:image', imageUrl);
+
+  const schemaId = 'program-event-structured-data';
+  let schema = document.getElementById(schemaId) as HTMLScriptElement | null;
+  const locationName = program.venue?.trim() || program.city?.trim();
+  const startDate = program.start_date && Number.isFinite(Date.parse(program.start_date))
+    ? program.start_date
+    : undefined;
+  if (program.status !== 'OPEN' || !locationName || !startDate) {
+    schema?.remove();
+    return;
+  }
+
+  const price = Number(program.price_ghs);
+  const eventData = {
+    '@context': 'https://schema.org',
+    '@type': 'Event',
+    name: program.title,
+    description,
+    startDate,
+    endDate: program.end_date && Number.isFinite(Date.parse(program.end_date)) ? program.end_date : undefined,
+    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    location: {
+      '@type': 'Place',
+      name: locationName,
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: program.city || undefined,
+        addressCountry: 'GH'
+      }
+    },
+    image: [imageUrl],
+    url: canonicalUrl,
+    organizer: {
+      '@type': 'Organization',
+      name: 'LEC Group',
+      url: `${canonicalSiteUrl}/`
+    },
+    offers: Number.isFinite(price) ? {
+      '@type': 'Offer',
+      price: program.is_paid ? price : 0,
+      priceCurrency: 'GHS',
+      availability: program.remaining_seats === 0
+        ? 'https://schema.org/SoldOut'
+        : 'https://schema.org/InStock',
+      url: canonicalUrl
+    } : undefined
+  };
+  if (!schema) {
+    schema = document.createElement('script');
+    schema.id = schemaId;
+    schema.type = 'application/ld+json';
+    document.head.append(schema);
+  }
+  schema.textContent = JSON.stringify(eventData).replace(/</g, '\\u003c');
+}
+
+function markProgramUnavailable(notFound: boolean) {
+  document.title = notFound ? 'Program Not Found | LEC Group' : 'Program Details | LEC Group';
+  setMetaTag('name', 'robots', 'noindex, nofollow');
+}
+
 function ProgramDetail() {
   const slug = new URLSearchParams(window.location.search).get('slug') || '';
   const [program, setProgram] = useState<(Program & { speakers?: ContentSpeaker[] }) | null>(null);
@@ -34,20 +144,24 @@ function ProgramDetail() {
     if (slug) {
       api<Program & { speakers?: ContentSpeaker[] }>(`/api/programs/${slug}`)
         .then(result => {
-          if (active) setProgram(result);
+          if (active) {
+            updateProgramMetadata(result);
+            setProgram(result);
+          }
         })
         .catch(error => {
           if (!active) return;
           setProgram(null);
-          setProgramError(error instanceof Error && error.message === 'Program not found'
-            ? 'Program not found'
-            : 'Unable to load this program.');
+          const notFound = error instanceof Error && error.message === 'Program not found';
+          markProgramUnavailable(notFound);
+          setProgramError(notFound ? 'Program not found' : 'Unable to load this program.');
         })
         .finally(() => {
           if (active) setProgramLoading(false);
         });
     } else {
       setProgram(null);
+      markProgramUnavailable(true);
       setProgramError('Program not found');
       setProgramLoading(false);
     }
