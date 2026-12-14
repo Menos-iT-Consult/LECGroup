@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
-import type { PaymentMethod, PaymentSettings, PaymentStatus, Program } from '../types';
+import type { FormQuestion, PaymentMethod, PaymentSettings, PaymentStatus, Program } from '../types';
+import { collectCustomAnswers, CustomQuestionFields } from '../public/CustomQuestionFields';
 
 interface VolunteerApplicationPayment {
   id: string;
@@ -19,12 +20,22 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
   const [applicationId, setApplicationId] = useState<string | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null);
   const [checkingPayment, setCheckingPayment] = useState(false);
+  const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
+  const [formQuestionsLoading, setFormQuestionsLoading] = useState(true);
+  const [formQuestionsError, setFormQuestionsError] = useState('');
   const fee = program.volunteer_fee_enabled ? Number(program.volunteer_fee_ghs || 0) : 0;
   const feeRequired = fee > 0;
   const paymentMethods: Array<'MOMO_API' | 'MOMO_FALLBACK'> = [];
   if (settings.momo_api_enabled !== false) paymentMethods.push('MOMO_API');
   if (settings.fallback_enabled !== false) paymentMethods.push('MOMO_FALLBACK');
   const selectedMethod = paymentMethods.includes(method) ? method : paymentMethods[0] || 'MOMO_API';
+
+  useEffect(() => {
+    api<FormQuestion[]>('/api/forms/volunteer')
+      .then(setFormQuestions)
+      .catch(loadError => setFormQuestionsError(errorMessage(loadError)))
+      .finally(() => setFormQuestionsLoading(false));
+  }, []);
 
   const checkPayment = async (id: string) => {
     setCheckingPayment(true);
@@ -68,6 +79,7 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
           availability: String(form.get('availability') || ''),
           experience: String(form.get('experience') || ''),
           motivation: String(form.get('motivation') || ''),
+          custom_answers: collectCustomAnswers(form, formQuestions),
           ...(feeRequired ? {
             payment_method: selectedMethod,
             ...(selectedMethod === 'MOMO_FALLBACK' ? { momo_transaction_id: transactionId } : {})
@@ -119,8 +131,9 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
             <button type="button" className="btn btn-primary mt-5 w-full" onClick={onClose}>Done</button>
           </div>
         ) : (
-          <form onSubmit={submit} className="grid gap-3 p-5" aria-label="Volunteer application">
+          <form onSubmit={submit} className="grid gap-3 p-5" aria-label="Volunteer application" aria-busy={formQuestionsLoading}>
             {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+            {formQuestionsError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">Volunteer form questions could not be loaded: {formQuestionsError}</p>}
             {feeRequired && (
               <section className="grid gap-3 rounded-xl bg-amber-50 p-4 text-sm">
                 <div>
@@ -198,7 +211,10 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
               Why would you like to volunteer?
               <textarea className="input" name="motivation" rows={3} minLength={10} maxLength={3000} required />
             </label>
-            <button className="btn btn-primary w-full" disabled={busy || checkingPayment || paymentStatus === 'PENDING_API' || (feeRequired && paymentMethods.length === 0)}>{busy ? 'Submitting...' : feeRequired ? `Pay GHS ${fee.toFixed(2)} and apply` : 'Submit volunteer application'}</button>
+            {formQuestionsLoading
+              ? <p className="py-2 text-sm text-slate-500" role="status">Loading additional questions...</p>
+              : <CustomQuestionFields fields={formQuestions} />}
+            <button className="btn btn-primary w-full" disabled={busy || checkingPayment || formQuestionsLoading || Boolean(formQuestionsError) || paymentStatus === 'PENDING_API' || (feeRequired && paymentMethods.length === 0)}>{busy ? 'Submitting...' : feeRequired ? `Pay GHS ${fee.toFixed(2)} and apply` : 'Submit volunteer application'}</button>
             <p className="text-xs leading-5 text-slate-500">Applications are reviewed by the program team. You will receive an email with their decision.</p>
           </form>
         )}

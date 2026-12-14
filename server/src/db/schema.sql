@@ -144,7 +144,8 @@ ALTER TABLE volunteer_applications
   ADD COLUMN IF NOT EXISTS momo_reference_id VARCHAR,
   ADD COLUMN IF NOT EXISTS payer_momo_number VARCHAR,
   ADD COLUMN IF NOT EXISTS amount_due_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  ADD COLUMN IF NOT EXISTS amount_paid_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00;
+  ADD COLUMN IF NOT EXISTS amount_paid_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  ADD COLUMN IF NOT EXISTS custom_answers JSONB NOT NULL DEFAULT '{}';
 
 ALTER TABLE volunteer_applications DROP CONSTRAINT IF EXISTS volunteer_applications_status_check;
 UPDATE volunteer_applications SET status='APPROVED' WHERE status='ACCEPTED';
@@ -152,17 +153,22 @@ ALTER TABLE volunteer_applications ADD CONSTRAINT volunteer_applications_status_
   CHECK (status IN ('NEW','REVIEWING','APPROVED','DECLINED'));
 
 CREATE TABLE IF NOT EXISTS form_definitions (
-  form_key VARCHAR PRIMARY KEY CHECK (form_key IN ('registration','partner')),
+  form_key VARCHAR PRIMARY KEY CHECK (form_key IN ('registration','partner','volunteer')),
   fields JSONB NOT NULL DEFAULT '[]',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE form_definitions DROP CONSTRAINT IF EXISTS form_definitions_form_key_check;
+ALTER TABLE form_definitions ADD CONSTRAINT form_definitions_form_key_check
+  CHECK (form_key IN ('registration','partner','volunteer'));
 
 INSERT INTO form_definitions (form_key,fields) VALUES
 ('registration','[
   {"id":"institution","label":"Institution or role","type":"dropdown","required":true,"options":["University of Ghana","KNUST","Pentecost University","Ada College of Education","Akatsi College of Education","Young Professional","Corporate / Organisation"]},
   {"id":"level_or_role","label":"Level or role","type":"short_text","required":false,"options":[]}
 ]'),
-('partner','[]')
+('partner','[]'),
+('volunteer','[]')
 ON CONFLICT (form_key) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS speakers (

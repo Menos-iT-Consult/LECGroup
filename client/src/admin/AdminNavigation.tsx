@@ -50,15 +50,13 @@ export function AdminNavigation({
   role,
   open,
   onClose,
-  onChange,
-  onLogout
+  onChange
 }: {
   tab: AdminTab;
   role: AdminRole;
   open: boolean;
   onClose: () => void;
   onChange: (tab: AdminTab) => void;
-  onLogout: () => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -82,7 +80,7 @@ export function AdminNavigation({
       {open && <button type="button" className="admin-sidebar-overlay" aria-label="Close admin menu" onClick={onClose} />}
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
       <div className="admin-sidebar-brand">
-        <span>LEC</span>
+        <img src="/images/LEC-logo.svg" alt="" />
         <div><b>LEC Group</b><small>Admin workspace</small></div>
       </div>
       <nav aria-label="Admin sections">
@@ -110,8 +108,7 @@ export function AdminNavigation({
       </nav>
       <div className="admin-sidebar-session">
         <span />
-        <div><b>Session active</b><small>Authorized administrator</small></div>
-        <button type="button" onClick={onLogout}>Exit admin</button>
+        <div><b>Secure session</b><small>Role-restricted access</small></div>
       </div>
       </aside>
     </>

@@ -1,4 +1,4 @@
-import type { ApiErrorBody, FormQuestion } from '../types';
+import type { ApiErrorBody } from '../types';
 
 interface ApiError extends Error {
   data?: ApiErrorBody;
@@ -20,14 +20,6 @@ export const api = async <T,>(path: string, options: RequestOptions = {}): Promi
   }
   return data as T;
 };
-
-export function formatCustomAnswers(value: unknown): string {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
-  return Object.entries(value).map(([id, answer]) => {
-    const text = Array.isArray(answer) ? answer.join(', ') : String(answer);
-    return text ? `${id}: ${text}` : '';
-  }).filter(Boolean).join(' · ');
-}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Request failed';

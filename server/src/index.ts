@@ -210,6 +210,8 @@ const formQuestionSchema = z.object({
   options: z.array(z.string().trim().min(1).max(120)).max(30)
 });
 
+type FormKey = 'registration' | 'partner' | 'volunteer';
+
 const httpUrlSchema = z.string().trim().url().refine(value => /^https?:\/\//i.test(value), 'URL must use HTTP or HTTPS');
 const imageUrlSchema = z.union([httpUrlSchema, z.string().trim().regex(/^\/(?!\/).+/, 'Use an absolute URL or a site-relative path')]);
 const optionalSocialUrlSchema = z.string().trim().max(2048).refine(value => value === '' || httpUrlSchema.safeParse(value).success).optional();
@@ -303,7 +305,7 @@ const contentUpdateSchemas = {
 
 class FormAnswerError extends Error {}
 
-async function validateCustomAnswers(formKey: 'registration' | 'partner', answers: unknown): Promise<Record<string, unknown>> {
+async function validateCustomAnswers(formKey: FormKey, answers: unknown): Promise<Record<string, unknown>> {
   const parsedAnswers = z.record(z.string(), z.unknown()).parse(answers ?? {});
   const result = await pool.query<{ fields: Array<z.infer<typeof formQuestionSchema>> }>(
     'SELECT fields FROM form_definitions WHERE form_key=$1',
@@ -352,20 +354,23 @@ app.get('/api/health', async (_, res) => {
 
 app.get('/api/forms/:formKey', async (req, res, next) => {
   try {
-    const key = z.enum(['registration','partner']).parse(req.params.formKey);
+    const key = z.enum(['registration','partner','volunteer']).parse(req.params.formKey);
     const { rows } = await pool.query('SELECT fields FROM form_definitions WHERE form_key=$1', [key]);
     res.json(rows[0]?.fields || []);
   } catch (error) { next(error); }
 });
 
-const formKeySchema = z.enum(['registration','partner']);
+const formKeySchema = z.enum(['registration','partner','volunteer']);
 
 function validateFormFields(fieldsValue: unknown): Array<z.infer<typeof formQuestionSchema>> {
   const fields = z.array(formQuestionSchema).max(30).parse(fieldsValue);
   const ids = fields.map(field => field.id);
   if (new Set(ids).size !== ids.length) throw new FormAnswerError('Question IDs must be unique');
-  if (fields.some(field => new Set(field.options).size !== field.options.length)) {
-    throw new FormAnswerError('Answer choices must be unique within each question');
+  if (fields.some(field => {
+    const normalizedOptions = field.options.map(option => option.trim().toLowerCase());
+    return new Set(normalizedOptions).size !== normalizedOptions.length;
+  })) {
+    throw new FormAnswerError('Answer choices must be unique, ignoring case and surrounding spaces');
   }
   if (fields.some(field => ['single_choice','multiple_choice','dropdown'].includes(field.type) && field.options.length === 0)) {
     throw new FormAnswerError('Choice questions must have at least one answer option');
@@ -415,7 +420,7 @@ app.put('/api/admin/forms/:formKey', requireAdmin, requireRoles('SUPER_ADMIN','P
 app.put('/api/admin/forms', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
-      form_keys: z.array(formKeySchema).min(1).max(2)
+      form_keys: z.array(formKeySchema).min(1).max(3)
     }).parse(req.body);
     if (new Set(data.form_keys).size !== data.form_keys.length) {
       return res.status(400).json({ error: 'Form targets must be unique' });
@@ -594,12 +599,14 @@ const volunteerApplicationSchema = z.object({
   experience: z.string().trim().max(3000).optional().default(''),
   motivation: z.string().trim().min(10).max(3000),
   payment_method: z.enum(['MOMO_API','MOMO_FALLBACK']).optional(),
-  momo_transaction_id: z.string().trim().min(1).max(200).optional()
+  momo_transaction_id: z.string().trim().min(1).max(200).optional(),
+  custom_answers: z.record(z.string(), z.unknown()).optional()
 });
 
 app.post('/api/volunteer-applications', async (req, res, next) => {
   try {
     const data = volunteerApplicationSchema.parse(req.body);
+    const customAnswers = await validateCustomAnswers('volunteer', data.custom_answers);
     const program = await pool.query<{
       id: string;
       title: string;
@@ -639,11 +646,11 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
 
     const inserted = await pool.query<{ id: string }>(
       `INSERT INTO volunteer_applications
-       (program_id,full_name,email,phone,preferred_role,availability,experience,motivation,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_due_ghs)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       (program_id,full_name,email,phone,preferred_role,availability,experience,motivation,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_due_ghs,custom_answers)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
        ON CONFLICT (program_id,email) DO NOTHING
        RETURNING id`,
-      [data.program_id,data.full_name,data.email,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee]
+      [data.program_id,data.full_name,data.email,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers)]
     );
     let applicationId = inserted.rows[0]?.id;
     let isNewApplication = Boolean(applicationId);
@@ -680,10 +687,10 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
         `UPDATE volunteer_applications SET
            full_name=$1,phone=$2,preferred_role=$3,availability=$4,experience=$5,motivation=$6,
            payment_method=$7,payment_status=$8,momo_reference_id=$9,payer_momo_number=$10,
-           amount_due_ghs=$11,amount_paid_ghs=0
-         WHERE id=$12 AND status<>'DECLINED' AND payment_status='FAILED'
+           amount_due_ghs=$11,amount_paid_ghs=0,custom_answers=$12::jsonb
+         WHERE id=$13 AND status<>'DECLINED' AND payment_status='FAILED'
          RETURNING id`,
-        [data.full_name,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,existing.id]
+        [data.full_name,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers),existing.id]
       );
       if (!retriedRows.length) return res.status(409).json({ error: 'This application payment has changed. Please refresh and try again.' });
       applicationId = retriedRows[0].id;

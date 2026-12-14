@@ -4,16 +4,17 @@ import {
   CheckCircle2, LockKeyhole, Search, Send, X
 } from 'lucide-react';
 import { ImagePicker } from '../components/ImagePicker';
-import { Footer, Header } from '../components/SiteChrome';
 import { PasswordInput } from '../components/PasswordInput';
-import { api, errorMessage, formatCustomAnswers } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import type { DashboardStats, FormQuestion, FormQuestionType, PageSettings, PaymentSettings, Program, Registration, VolunteerApplication, WaitingListEntry } from '../types';
 import { AdminAuthLayout, AdminLoadingScreen } from './AdminChrome';
-import { AdminNavigation, adminTabs, type AdminRole, type AdminTab } from './AdminNavigation';
+import { adminTabs, type AdminRole, type AdminTab } from './AdminNavigation';
+import { AdminWorkspace } from './AdminWorkspace';
 import { AdminOverview } from './AdminOverview';
 import { AdminInbox } from './AdminInbox';
 import { AdminNotifications } from './AdminNotifications';
 import { AdminReports } from './AdminReports';
+import { SubmissionAnswers } from './SubmissionAnswers';
 
 export function AdminPortal() {
   const setPasswordToken = new URLSearchParams(window.location.search).get('set-password');
@@ -31,6 +32,11 @@ export function AdminPortal() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [settings, setSettings] = useState<PaymentSettings>({});
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
+  const [formQuestions, setFormQuestions] = useState<Record<'registration' | 'partner' | 'volunteer', FormQuestion[]>>({
+    registration: [],
+    partner: [],
+    volunteer: []
+  });
   const [search, setSearch] = useState<string>('');
   const [page, setPage] = useState(1);
 
@@ -98,6 +104,13 @@ export function AdminPortal() {
     api<Program[]>(programPath).then(setPrograms).catch(console.error);
     api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(console.error);
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
+    Promise.all([
+      api<FormQuestion[]>('/api/forms/registration'),
+      api<FormQuestion[]>('/api/forms/partner'),
+      api<FormQuestion[]>('/api/forms/volunteer')
+    ])
+      .then(([registration, partner, volunteer]) => setFormQuestions({ registration, partner, volunteer }))
+      .catch(console.error);
   }, [authenticated, role]);
 
   useEffect(() => setPage(1), [search]);
@@ -156,30 +169,17 @@ export function AdminPortal() {
   const pagedRegistrations = filtered.slice((page - 1) * pageSize, page * pageSize);
   const activeTab = adminTabs.find(item => item.id === tab) ?? adminTabs[0];
   return (
-    <div className="admin-dashboard">
-      <Header
-        admin
-        menuOpen={sidebarOpen}
-        onMenuToggle={() => setSidebarOpen(value => !value)}
-      />
-      <main className="admin-dashboard-main">
-        <div className="admin-workspace">
-          <AdminNavigation
-            tab={tab}
-            role={role}
-            open={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
-            onChange={setTab}
-            onLogout={() => void logout()}
-          />
-          <section className="admin-content">
-            <div className="admin-content-heading">
-              <div>
-                <p className="admin-overline">{activeTab.detail}</p>
-                <h2>{activeTab.label}</h2>
-              </div>
-              {tab === 'attendees' && <span className="admin-result-count">{filtered.length} delegates</span>}
-            </div>
+    <AdminWorkspace
+      tab={tab}
+      role={role}
+      open={sidebarOpen}
+      activeTab={activeTab}
+      resultCount={tab === 'attendees' ? filtered.length : undefined}
+      onToggle={() => setSidebarOpen(value => !value)}
+      onClose={() => setSidebarOpen(false)}
+      onChange={setTab}
+      onLogout={() => void logout()}
+    >
         {tab === 'overview' && <AdminOverview stats={stats} />}
         {tab === 'inbox' && <AdminInbox />}
         {tab === 'attendees' && (
@@ -193,7 +193,11 @@ export function AdminPortal() {
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Delegate</th><th>Program</th><th>Ticket</th><th>Payment</th><th>Check-in</th><th /></tr></thead>
                 <tbody>{pagedRegistrations.map(registration => (
                   <tr key={registration.id} className="border-t">
-                    <td className="p-4"><b>{registration.full_name}</b><div className="text-xs text-slate-500">{registration.phone}</div>{formatCustomAnswers(registration.custom_answers) && <div className="mt-1 max-w-xs text-xs text-slate-500">{formatCustomAnswers(registration.custom_answers)}</div>}</td>
+                    <td className="p-4">
+                      <b>{registration.full_name}</b>
+                      <div className="text-xs text-slate-500">{registration.phone}</div>
+                      <SubmissionAnswers value={registration.custom_answers} questions={formQuestions.registration} />
+                    </td>
                     <td>{registration.title}</td><td className="font-mono font-bold">{registration.ticket_code}</td>
                     <td><span className={`badge ${['FREE','PAID'].includes(registration.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{registration.payment_status}</span></td>
                     <td>{registration.checked_in ? <CheckCircle2 className="text-emerald-600" size={18}/> : 'Not checked'}</td>
@@ -212,12 +216,12 @@ export function AdminPortal() {
           </div>
         )}
         {tab === 'waitlist' && <WaitlistAdmin />}
-        {tab === 'volunteers' && <VolunteerApplicationsAdmin />}
+        {tab === 'volunteers' && <VolunteerApplicationsAdmin formQuestions={formQuestions.volunteer} />}
         {tab === 'readiness' && <ReadinessAdmin />}
         {tab === 'programs' && <ProgramAdmin programs={programs} refresh={() => api<Program[]>('/api/admin/programs').then(setPrograms)} />}
         {tab === 'pages' && <PageSettingsAdmin settings={pageSettings} refresh={() => api<PageSettings>('/api/settings/pages').then(setPageSettings)} />}
         {tab === 'content' && <ContentAdmin programs={programs} />}
-        {tab === 'partners' && <PartnerAdmin />}
+        {tab === 'partners' && <PartnerAdmin formQuestions={formQuestions.partner} />}
         {tab === 'forms' && <FormBuilderAdmin />}
         {tab === 'refunds' && <RefundAdmin />}
         {tab === 'promo' && <PromoAdmin />}
@@ -229,11 +233,7 @@ export function AdminPortal() {
         {tab === 'sms' && <SmsAdmin programs={programs} />}
         {tab === 'notifications' && <AdminNotifications />}
         {tab === 'reports' && <AdminReports />}
-          </section>
-        </div>
-      </main>
-      <Footer />
-    </div>
+    </AdminWorkspace>
   );
 }
 
@@ -305,18 +305,21 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
 ];
 
 const choiceQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice', 'dropdown'];
+type AdminFormKey = 'registration' | 'partner' | 'volunteer';
 
 function FormBuilderAdmin() {
-  const [formKey, setFormKey] = useState<'registration' | 'partner'>('registration');
+  const [formKey, setFormKey] = useState<AdminFormKey>('registration');
   const [targetMode, setTargetMode] = useState<'one' | 'multiple'>('one');
-  const [selectedFormKeys, setSelectedFormKeys] = useState<Array<'registration' | 'partner'>>(['registration']);
+  const [selectedFormKeys, setSelectedFormKeys] = useState<AdminFormKey[]>(['registration']);
   const [fields, setFields] = useState<FormQuestion[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
+  const [draggedFieldId, setDraggedFieldId] = useState<string | null>(null);
+  const [dragOverFieldId, setDragOverFieldId] = useState<string | null>(null);
 
-  const load = async (key: 'registration' | 'partner') => {
+  const load = async (key: AdminFormKey) => {
     setLoading(true);
     setError('');
     setNotice('');
@@ -330,6 +333,33 @@ function FormBuilderAdmin() {
 
   const updateField = (id: string, patch: Partial<FormQuestion>) => {
     setFields(current => current.map(field => field.id === id ? { ...field, ...patch } : field));
+  };
+  const reorderField = (sourceId: string, targetId: string) => {
+    setFields(current => {
+      const sourceIndex = current.findIndex(field => field.id === sourceId);
+      const targetIndex = current.findIndex(field => field.id === targetId);
+      if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return current;
+      const next = [...current];
+      const [moved] = next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  };
+  const moveField = (id: string, offset: -1 | 1) => {
+    setFields(current => {
+      const index = current.findIndex(field => field.id === id);
+      const targetIndex = index + offset;
+      if (index < 0 || targetIndex < 0 || targetIndex >= current.length) return current;
+      const next = [...current];
+      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+      return next;
+    });
+  };
+  const optionIsDuplicate = (options: string[], optionIndex: number) => {
+    const option = options[optionIndex]?.trim().toLowerCase();
+    return Boolean(option) && options.some((value, index) =>
+      index !== optionIndex && value.trim().toLowerCase() === option
+    );
   };
   const save = async () => {
     const normalizedFields = fields.map(field => ({
@@ -347,7 +377,7 @@ function FormBuilderAdmin() {
       return;
     }
     const questionWithDuplicateOptions = normalizedFields.find(field =>
-      choiceQuestionTypes.includes(field.type) && new Set(field.options).size !== field.options.length
+      choiceQuestionTypes.includes(field.type) && field.options.some((_, index) => optionIsDuplicate(field.options, index))
     );
     if (questionWithDuplicateOptions) {
       setError(`Remove duplicate answer options from "${questionWithDuplicateOptions.label}".`);
@@ -365,8 +395,12 @@ function FormBuilderAdmin() {
         body: JSON.stringify({ form_keys: formKeys, fields: normalizedFields })
       });
       setFields(saved[formKeys[0]]);
-      const names = formKeys.map(key => key === 'registration' ? 'Program registration' : 'Partner / sponsorship inquiry');
-      setNotice(`Form questions saved for ${names.join(' and ')}.`);
+      const names: Record<AdminFormKey, string> = {
+        registration: 'Program registration',
+        partner: 'Partner / sponsorship inquiry',
+        volunteer: 'Volunteer application'
+      };
+      setNotice(`Form questions saved for ${formKeys.map(key => names[key]).join(' and ')}.`);
     } catch (err: unknown) { setError(errorMessage(err)); }
     finally { setSaving(false); }
   };
@@ -378,7 +412,7 @@ function FormBuilderAdmin() {
     options: []
   }]);
 
-  const toggleTarget = (key: 'registration' | 'partner') => {
+  const toggleTarget = (key: AdminFormKey) => {
     setSelectedFormKeys(current => current.includes(key)
       ? current.filter(item => item !== key)
       : [...current, key]);
@@ -387,7 +421,11 @@ function FormBuilderAdmin() {
   return (
     <section className="mt-5 grid gap-4">
       <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div><h2 className="text-xl font-black">Form Builder</h2><p className="mt-1 text-sm text-slate-500">Choose what to ask and which answer format to use.</p></div>
+        <div>
+          <h2 className="text-xl font-black">Form Builder</h2>
+          <p className="mt-1 text-sm text-slate-500">Choose what to ask and which answer format to use.</p>
+          {formKey === 'volunteer' && <p className="mt-2 text-xs text-slate-500">Volunteer contact and application fields stay in place; these questions are added to the volunteer form.</p>}
+        </div>
         <div className="grid gap-3 sm:min-w-72">
           <label className="grid gap-1 text-sm font-bold">Apply to
             <select className="input" value={targetMode} onChange={event => {
@@ -401,9 +439,10 @@ function FormBuilderAdmin() {
           </label>
           {targetMode === 'one' ? (
             <label className="grid gap-1 text-sm font-bold">Form
-              <select className="input" value={formKey} onChange={event => setFormKey(event.target.value as 'registration' | 'partner')}>
+              <select className="input" value={formKey} onChange={event => setFormKey(event.target.value as AdminFormKey)}>
                 <option value="registration">Program registration</option>
                 <option value="partner">Partner / sponsorship inquiry</option>
+                <option value="volunteer">Volunteer application</option>
               </select>
             </label>
           ) : (
@@ -415,6 +454,10 @@ function FormBuilderAdmin() {
               <label className="flex items-center gap-2 text-sm font-bold">
                 <input type="checkbox" checked={selectedFormKeys.includes('partner')} onChange={() => toggleTarget('partner')} />
                 Partner / sponsorship inquiry
+              </label>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" checked={selectedFormKeys.includes('volunteer')} onChange={() => toggleTarget('volunteer')} />
+                Volunteer application
               </label>
             </div>
           )}
@@ -430,10 +473,43 @@ function FormBuilderAdmin() {
       {loading ? <div className="card p-6 text-slate-500">Loading form questions...</div> : (
         <>
           {fields.map((field, index) => (
-            <article key={field.id} className="card grid gap-4 p-5">
-              <div className="flex items-start gap-3">
+            <article
+              key={field.id}
+              className={`card admin-question-card grid gap-4 p-5 ${dragOverFieldId === field.id ? 'drag-target' : ''}`}
+              onDragOver={event => {
+                if (!draggedFieldId) return;
+                event.preventDefault();
+                setDragOverFieldId(field.id);
+              }}
+              onDrop={event => {
+                event.preventDefault();
+                const sourceId = event.dataTransfer.getData('text/plain') || draggedFieldId;
+                if (sourceId) reorderField(sourceId, field.id);
+                setDraggedFieldId(null);
+                setDragOverFieldId(null);
+              }}
+            >
+              <div className="admin-question-topline flex items-start gap-3">
+                <button
+                  type="button"
+                  className="admin-question-drag"
+                  draggable
+                  aria-label={`Drag to reorder question ${index + 1}`}
+                  title="Drag to reorder"
+                  onDragStart={event => {
+                    setDraggedFieldId(field.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', field.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedFieldId(null);
+                    setDragOverFieldId(null);
+                  }}
+                >
+                  <span aria-hidden="true">⋮⋮</span>
+                </button>
                 <span className="mt-3 text-sm font-bold text-slate-400">{index + 1}.</span>
-                <div className="grid flex-1 gap-3 md:grid-cols-2">
+                <div className="admin-question-fields grid min-w-0 flex-1 gap-3 md:grid-cols-2">
                   <input className="input" value={field.label} maxLength={160} aria-label="Question label" onChange={event => updateField(field.id, { label: event.target.value })} />
                   <select className="input" value={field.type} aria-label="Answer type" onChange={event => {
                     const type = event.target.value as FormQuestionType;
@@ -448,13 +524,20 @@ function FormBuilderAdmin() {
                     {questionTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
                   </select>
                 </div>
-                <button type="button" className="btn btn-outline py-2 text-red-700" aria-label="Remove question" onClick={() => setFields(current => current.filter(item => item.id !== field.id))}><X size={16}/></button>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" className="admin-question-move" disabled={index === 0} onClick={() => moveField(field.id, -1)} aria-label={`Move question ${index + 1} up`}>Move up</button>
+                  <button type="button" className="admin-question-move" disabled={index === fields.length - 1} onClick={() => moveField(field.id, 1)} aria-label={`Move question ${index + 1} down`}>Move down</button>
+                  <button type="button" className="btn btn-outline py-2 text-red-700" aria-label={`Remove question ${index + 1}`} onClick={() => setFields(current => current.filter(item => item.id !== field.id))}><X size={16}/></button>
+                </div>
               </div>
               {choiceQuestionTypes.includes(field.type) && (
                 <div className="grid gap-2 pl-7">
                   <p className="text-sm font-bold">Answer options</p>
-                  {field.options.map((option, optionIndex) => (
-                    <div key={`${field.id}-option-${optionIndex}`} className="flex items-center gap-2">
+                  {field.options.map((option, optionIndex) => {
+                    const duplicate = optionIsDuplicate(field.options, optionIndex);
+                    const duplicateMessageId = `${field.id}-option-${optionIndex}-duplicate`;
+                    return (
+                    <div key={`${field.id}-option-${optionIndex}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                       <label className="sr-only" htmlFor={`${field.id}-option-${optionIndex}`}>Option {optionIndex + 1}</label>
                       <input
                         id={`${field.id}-option-${optionIndex}`}
@@ -462,6 +545,8 @@ function FormBuilderAdmin() {
                         value={option}
                         maxLength={120}
                         placeholder={`Option ${optionIndex + 1}`}
+                        aria-invalid={duplicate || undefined}
+                        aria-describedby={duplicate ? duplicateMessageId : undefined}
                         onChange={event => {
                           const value = event.target.value;
                           setFields(current => current.map(item => item.id === field.id
@@ -479,8 +564,10 @@ function FormBuilderAdmin() {
                       >
                         <X size={16} />
                       </button>
+                      {duplicate && <span id={duplicateMessageId} className="admin-option-error col-span-2" role="status">Duplicate answer option.</span>}
                     </div>
-                  ))}
+                    );
+                  })}
                   <button
                     type="button"
                     className="btn btn-outline justify-self-start py-2"
@@ -780,7 +867,7 @@ function PageSettingsAdmin({ settings, refresh }: { settings: PageSettings; refr
   );
 }
 
-function PartnerAdmin() {
+function PartnerAdmin({ formQuestions }: { formQuestions: FormQuestion[] }) {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const refresh = () => api<Array<Record<string, unknown>>>('/api/admin/partners').then(setRows).catch(console.error);
   useEffect(() => { void refresh(); }, []);
@@ -791,7 +878,7 @@ function PartnerAdmin() {
   return (
     <div className="mt-5 card overflow-x-auto">
       <table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th className="p-4">Organization</th><th>Contact</th><th>Interest</th><th>Status</th><th /></tr></thead>
-      <tbody>{rows.map(row => <tr key={String(row.id)} className="border-t"><td className="p-4"><b>{String(row.organization_name)}</b><div className="text-xs text-slate-500">{String(row.message || '')}</div>{formatCustomAnswers(row.custom_answers) && <div className="mt-1 max-w-xs text-xs text-slate-500">{formatCustomAnswers(row.custom_answers)}</div>}</td><td>{String(row.contact_person)}<div className="text-xs">{String(row.email)} • {String(row.phone)}</div></td><td>{String(row.interest_type)}</td><td><span className="badge bg-slate-100">{String(row.status)}</span></td><td className="pr-4"><select className="input" value={String(row.status)} onChange={event => update(row.id,event.target.value)}><option>NEW</option><option>CONTACTED</option><option>CLOSED</option></select></td></tr>)}</tbody>
+      <tbody>{rows.map(row => <tr key={String(row.id)} className="border-t"><td className="p-4"><b>{String(row.organization_name)}</b><div className="text-xs text-slate-500">{String(row.message || '')}</div><SubmissionAnswers value={row.custom_answers} questions={formQuestions} /></td><td>{String(row.contact_person)}<div className="text-xs">{String(row.email)} • {String(row.phone)}</div></td><td>{String(row.interest_type)}</td><td><span className="badge bg-slate-100">{String(row.status)}</span></td><td className="pr-4"><select className="input" value={String(row.status)} onChange={event => update(row.id,event.target.value)}><option>NEW</option><option>CONTACTED</option><option>CLOSED</option></select></td></tr>)}</tbody>
       </table>
     </div>
   );
@@ -847,7 +934,7 @@ function WaitlistAdmin() {
   );
 }
 
-function VolunteerApplicationsAdmin() {
+function VolunteerApplicationsAdmin({ formQuestions }: { formQuestions: FormQuestion[] }) {
   const [rows, setRows] = useState<VolunteerApplication[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -1077,6 +1164,9 @@ function VolunteerApplicationsAdmin() {
               <div><dt className="font-bold text-slate-500">Availability</dt><dd className="whitespace-pre-wrap">{selected.availability}</dd></div>
               <div><dt className="font-bold text-slate-500">Relevant experience</dt><dd className="whitespace-pre-wrap">{selected.experience || 'Not provided'}</dd></div>
               <div className="sm:col-span-2"><dt className="font-bold text-slate-500">Motivation</dt><dd className="whitespace-pre-wrap">{selected.motivation}</dd></div>
+              {selected.custom_answers && Object.keys(selected.custom_answers).length > 0 && (
+                <div className="sm:col-span-2"><dt className="font-bold text-slate-500">Additional answers</dt><dd><SubmissionAnswers value={selected.custom_answers} questions={formQuestions} /></dd></div>
+              )}
             </dl>
             <form onSubmit={event => void saveNotes(event, selected)} className="mt-5 grid gap-2 border-t border-slate-100 pt-5">
               <label className="grid gap-2 text-sm font-bold">Admin notes<textarea className="input" name="admin_notes" defaultValue={selected.admin_notes || ''} rows={3} maxLength={5000} /></label>

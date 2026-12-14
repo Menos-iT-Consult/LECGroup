@@ -130,6 +130,7 @@ export interface FormQuestion {
 export interface CustomForms {
   registration: FormQuestion[];
   partner: FormQuestion[];
+  volunteer: FormQuestion[];
 }
 
 export interface Registration {
@@ -194,6 +195,7 @@ export interface VolunteerApplication {
   availability: string;
   experience: string;
   motivation: string;
+  custom_answers?: Record<string, unknown> | null;
   payment_method?: PaymentMethod;
   payment_status?: PaymentStatus;
   momo_reference_id?: string | null;

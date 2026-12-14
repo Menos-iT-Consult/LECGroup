@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
-import { Footer, Header } from '../components/SiteChrome';
 
 interface AdminAuthLayoutProps {
   eyebrow: string;
@@ -24,7 +23,10 @@ export function AdminAuthLayout({
 }: AdminAuthLayoutProps) {
   return (
     <div className="admin-auth-page">
-      <Header />
+      <header className="admin-auth-header">
+        <a href="/" aria-label="LEC Group home"><img src="/images/LEC-logo.svg" alt="LEC Group" /></a>
+        <a className="admin-auth-site-link" href="/">Visit public website</a>
+      </header>
       <main className="admin-auth-main">
         <div className="admin-auth-card">
           <section className="admin-auth-story">
@@ -61,7 +63,7 @@ export function AdminAuthLayout({
           </section>
         </div>
       </main>
-      <Footer />
+      <footer className="admin-auth-footer">LEC Group · Secure staff access</footer>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import { Footer, Header } from '../components/SiteChrome';
 import { VolunteerModal } from '../components/VolunteerModal';
 import type { PageSettings, PaymentSettings, Program, ProgramType, PublicPageContent } from '../types';
@@ -17,8 +17,16 @@ export function PublicPortal() {
   const [volunteerProgram, setVolunteerProgram] = useState<Program | null>(null);
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
   const [content, setContent] = useState<PublicPageContent>({});
+  const [programsLoading, setProgramsLoading] = useState(true);
+  const [programsError, setProgramsError] = useState('');
   useEffect(() => {
-    api<Program[]>('/api/programs').then(setPrograms).catch(console.error);
+    api<Program[]>('/api/programs')
+      .then(setPrograms)
+      .catch(error => {
+        console.error(error);
+        setProgramsError(errorMessage(error));
+      })
+      .finally(() => setProgramsLoading(false));
     api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(console.error);
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
     api<PublicPageContent>('/api/content/home').then(setContent).catch(console.error);
@@ -59,15 +67,38 @@ export function PublicPortal() {
           </div>
         </div>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {shown.map(program => (
-            <ProgramCard
-              key={program.id}
-              program={program}
-              fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
-              onRegister={setSelected}
-              onVolunteer={setVolunteerProgram}
-            />
-          ))}
+          {programsLoading ? (
+            <div className="program-loading-grid" role="status" aria-label="Loading programs">
+              {Array.from({ length: 3 }, (_, index) => (
+                <div key={index} className="card program-skeleton animate-pulse" aria-hidden="true">
+                  <div className="h-48 bg-slate-200" />
+                  <div className="grid gap-3 p-5">
+                    <div className="h-3 w-1/3 rounded bg-slate-200" />
+                    <div className="h-6 w-4/5 rounded bg-slate-200" />
+                    <div className="h-3 w-full rounded bg-slate-100" />
+                    <div className="h-3 w-2/3 rounded bg-slate-100" />
+                    <div className="mt-2 h-10 w-32 rounded-full bg-slate-200" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : programsError ? (
+            <div className="card col-span-full p-6 text-sm text-red-700" role="alert">
+              Programs could not be loaded. {programsError}
+            </div>
+          ) : shown.length ? shown.map(program => (
+              <ProgramCard
+                key={program.id}
+                program={program}
+                fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
+                onRegister={setSelected}
+                onVolunteer={setVolunteerProgram}
+              />
+            )) : (
+            <div className="card col-span-full p-6 text-sm text-slate-600">
+              {programs.length ? 'No programs match your search or filters.' : 'There are no upcoming programs at the moment.'}
+            </div>
+          )}
         </div>
       </section>
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
