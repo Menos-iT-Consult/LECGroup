@@ -304,6 +304,8 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
   { value: 'checkbox', label: 'Yes / no checkbox' }
 ];
 
+const choiceQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice', 'dropdown'];
+
 function FormBuilderAdmin() {
   const [formKey, setFormKey] = useState<'registration' | 'partner'>('registration');
   const [targetMode, setTargetMode] = useState<'one' | 'multiple'>('one');
@@ -330,6 +332,29 @@ function FormBuilderAdmin() {
     setFields(current => current.map(field => field.id === id ? { ...field, ...patch } : field));
   };
   const save = async () => {
+    const normalizedFields = fields.map(field => ({
+      ...field,
+      options: choiceQuestionTypes.includes(field.type)
+        ? field.options.map(option => option.trim()).filter(Boolean)
+        : []
+    }));
+    const questionWithoutOptions = normalizedFields.find(field =>
+      choiceQuestionTypes.includes(field.type) && field.options.length === 0
+    );
+    if (questionWithoutOptions) {
+      setError(`Add at least one answer option for "${questionWithoutOptions.label}".`);
+      setNotice('');
+      return;
+    }
+    const questionWithDuplicateOptions = normalizedFields.find(field =>
+      choiceQuestionTypes.includes(field.type) && new Set(field.options).size !== field.options.length
+    );
+    if (questionWithDuplicateOptions) {
+      setError(`Remove duplicate answer options from "${questionWithDuplicateOptions.label}".`);
+      setNotice('');
+      return;
+    }
+
     setSaving(true);
     setError('');
     setNotice('');
@@ -337,7 +362,7 @@ function FormBuilderAdmin() {
       const formKeys = targetMode === 'one' ? [formKey] : selectedFormKeys;
       const saved = await api<Record<string, FormQuestion[]>>('/api/admin/forms', {
         method: 'PUT',
-        body: JSON.stringify({ form_keys: formKeys, fields })
+        body: JSON.stringify({ form_keys: formKeys, fields: normalizedFields })
       });
       setFields(saved[formKeys[0]]);
       const names = formKeys.map(key => key === 'registration' ? 'Program registration' : 'Partner / sponsorship inquiry');
@@ -410,16 +435,62 @@ function FormBuilderAdmin() {
                 <span className="mt-3 text-sm font-bold text-slate-400">{index + 1}.</span>
                 <div className="grid flex-1 gap-3 md:grid-cols-2">
                   <input className="input" value={field.label} maxLength={160} aria-label="Question label" onChange={event => updateField(field.id, { label: event.target.value })} />
-                  <select className="input" value={field.type} aria-label="Answer type" onChange={event => updateField(field.id, { type: event.target.value as FormQuestionType })}>
+                  <select className="input" value={field.type} aria-label="Answer type" onChange={event => {
+                    const type = event.target.value as FormQuestionType;
+                    setFields(current => current.map(item => {
+                      if (item.id !== field.id) return item;
+                      const options = choiceQuestionTypes.includes(type)
+                        ? (choiceQuestionTypes.includes(item.type) && item.options.length ? item.options : ['', ''])
+                        : [];
+                      return { ...item, type, options };
+                    }));
+                  }}>
                     {questionTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
                   </select>
                 </div>
                 <button type="button" className="btn btn-outline py-2 text-red-700" aria-label="Remove question" onClick={() => setFields(current => current.filter(item => item.id !== field.id))}><X size={16}/></button>
               </div>
-              {['single_choice','multiple_choice','dropdown'].includes(field.type) && (
-                <label className="grid gap-2 pl-7 text-sm font-bold">Answer choices, one per line
-                  <textarea className="input" rows={3} value={field.options.join('\n')} onChange={event => updateField(field.id, { options: event.target.value.split('\n').map(option => option.trim()).filter(Boolean) })} placeholder={'First option\nSecond option'} />
-                </label>
+              {choiceQuestionTypes.includes(field.type) && (
+                <div className="grid gap-2 pl-7">
+                  <p className="text-sm font-bold">Answer options</p>
+                  {field.options.map((option, optionIndex) => (
+                    <div key={`${field.id}-option-${optionIndex}`} className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`${field.id}-option-${optionIndex}`}>Option {optionIndex + 1}</label>
+                      <input
+                        id={`${field.id}-option-${optionIndex}`}
+                        className="input"
+                        value={option}
+                        maxLength={120}
+                        placeholder={`Option ${optionIndex + 1}`}
+                        onChange={event => {
+                          const value = event.target.value;
+                          setFields(current => current.map(item => item.id === field.id
+                            ? { ...item, options: item.options.map((optionValue, index) => index === optionIndex ? value : optionValue) }
+                            : item));
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline shrink-0 px-3 py-2 text-red-700"
+                        aria-label={`Remove option ${optionIndex + 1}`}
+                        onClick={() => setFields(current => current.map(item => item.id === field.id
+                          ? { ...item, options: item.options.filter((_, index) => index !== optionIndex) }
+                          : item))}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-outline justify-self-start py-2"
+                    onClick={() => setFields(current => current.map(item => item.id === field.id
+                      ? { ...item, options: [...item.options, ''] }
+                      : item))}
+                  >
+                    Add option
+                  </button>
+                </div>
               )}
               <label className="flex items-center gap-2 pl-7 text-sm font-bold"><input type="checkbox" checked={field.required} onChange={event => updateField(field.id, { required: event.target.checked })} />Required</label>
             </article>
