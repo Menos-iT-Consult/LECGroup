@@ -50,6 +50,10 @@ ALTER TABLE programs
   ADD COLUMN IF NOT EXISTS volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00;
 
+UPDATE programs
+SET volunteer_fee_enabled = false, volunteer_fee_ghs = 0
+WHERE type = 'MASTERCLASS';
+
 CREATE TABLE IF NOT EXISTS speakers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR NOT NULL,

@@ -615,17 +615,21 @@ const volunteerApplicationSchema = z.object({
 app.post('/api/volunteer-applications', async (req, res, next) => {
   try {
     const data = volunteerApplicationSchema.parse(req.body);
-    const customAnswers = await validateCustomAnswers('volunteer', data.custom_answers);
     const program = await pool.query<{
       id: string;
       title: string;
+      type: 'SUMMIT' | 'MASTERCLASS';
       volunteer_fee_enabled: boolean;
       volunteer_fee_ghs: string;
     }>(
-      `SELECT id,title,volunteer_fee_enabled,volunteer_fee_ghs FROM programs WHERE id=$1 AND status <> 'DRAFT'`,
+      `SELECT id,title,type,volunteer_fee_enabled,volunteer_fee_ghs FROM programs WHERE id=$1 AND status <> 'DRAFT'`,
       [data.program_id]
     );
     if (!program.rows.length) return res.status(404).json({ error: 'Program not found' });
+    if (program.rows[0].type === 'MASTERCLASS') {
+      return res.status(400).json({ error: 'Volunteer applications are not available for masterclasses' });
+    }
+    const customAnswers = await validateCustomAnswers('volunteer', data.custom_answers);
 
     const fee = program.rows[0].volunteer_fee_enabled ? Number(program.rows[0].volunteer_fee_ghs) : 0;
     if (program.rows[0].volunteer_fee_enabled && fee <= 0) {
@@ -1564,7 +1568,9 @@ app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
       highlights:z.array(z.string()).optional(), status:z.enum(['OPEN','CLOSED','DRAFT']).optional()
     });
     const d = s.parse(req.body);
-    if (d.volunteer_fee_enabled && !(Number(d.volunteer_fee_ghs) > 0)) {
+    const volunteerFeeEnabled = d.type === 'SUMMIT' && (d.volunteer_fee_enabled || false);
+    const volunteerFee = d.type === 'SUMMIT' ? d.volunteer_fee_ghs || 0 : 0;
+    if (volunteerFeeEnabled && !(Number(volunteerFee) > 0)) {
       return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
     }
     if (d.end_date && d.start_date && new Date(d.end_date) < new Date(d.start_date)) {
@@ -1573,7 +1579,7 @@ app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
     const slug = await uniqueProgramSlug(d.title);
     const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,status)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
-      [d.title,slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,d.volunteer_fee_enabled||false,d.volunteer_fee_ghs||0,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
+      [d.title,slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,volunteerFeeEnabled,volunteerFee,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
 });
@@ -1589,9 +1595,15 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
   try {
     const id = z.string().uuid().parse(req.params.id);
     const d = req.body;
+    const { rows: programRows } = await pool.query<{ type: 'SUMMIT' | 'MASTERCLASS' }>(
+      'SELECT type FROM programs WHERE id=$1',
+      [id]
+    );
+    if (!programRows.length) return res.status(404).json({ error: 'Program not found' });
+    const isMasterclass = programRows[0].type === 'MASTERCLASS';
     const title = d?.title === undefined ? null : z.string().trim().min(2).max(200).parse(d.title);
-    const volunteerFeeEnabled = d?.volunteer_fee_enabled === undefined ? null : z.boolean().parse(d.volunteer_fee_enabled);
-    const volunteerFee = d?.volunteer_fee_ghs === undefined ? null : z.coerce.number().min(0).parse(d.volunteer_fee_ghs);
+    const volunteerFeeEnabled = isMasterclass ? false : d?.volunteer_fee_enabled === undefined ? null : z.boolean().parse(d.volunteer_fee_enabled);
+    const volunteerFee = isMasterclass ? 0 : d?.volunteer_fee_ghs === undefined ? null : z.coerce.number().min(0).parse(d.volunteer_fee_ghs);
     if (volunteerFeeEnabled === true && volunteerFee !== null && volunteerFee <= 0) {
       return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
     }
@@ -1623,7 +1635,10 @@ app.post('/api/admin/programs/:id/duplicate', requireAdmin, requireRoles('SUPER_
     const { rows } = await pool.query<ProgramRecord>(`
       INSERT INTO programs
         (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,status)
-      SELECT $2::varchar,$3::varchar,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,banner_url,highlights,'DRAFT'
+      SELECT $2::varchar,$3::varchar,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,
+        CASE WHEN type='MASTERCLASS' THEN false ELSE volunteer_fee_enabled END,
+        CASE WHEN type='MASTERCLASS' THEN 0 ELSE volunteer_fee_ghs END,
+        banner_url,highlights,'DRAFT'
       FROM programs WHERE id=$1
       RETURNING *`, [id,title,slug]);
     res.status(201).json(rows[0]);

@@ -245,11 +245,11 @@ function ProgramDetail() {
             <p className="mt-5 max-w-3xl text-lg leading-8 text-slate-600">{program.description}</p>
           </div>
           <aside className="card h-fit p-6">
-            <p className="text-sm text-slate-500">Registration</p>
+            <p className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Application' : 'Registration'}</p>
             <div className="mt-2 text-3xl font-black text-emerald-950">{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</div>
             <p className="mt-3 text-sm text-slate-600">{Number(program.remaining_seats || 0)} seats remaining</p>
             {Number(program.remaining_seats || 0) > 0 ? (
-              <button onClick={() => setSelected(program)} className="btn btn-primary mt-5 w-full">Register Now <ArrowRight size={17}/></button>
+              <button onClick={() => setSelected(program)} className="btn btn-primary mt-5 w-full">{program.type === 'MASTERCLASS' ? 'Apply Now' : 'Register Now'} <ArrowRight size={17}/></button>
             ) : (
               <>
                 <button onClick={() => setWaiting(value => !value)} className="btn btn-gold mt-5 w-full">Join Waiting List</button>
@@ -264,20 +264,22 @@ function ProgramDetail() {
                 )}
               </>
             )}
-            <button
-              type="button"
-              onClick={() => setVolunteerOpen(true)}
-              className="btn btn-outline mt-3 w-full"
-            >
-              Volunteer for this program
-            </button>
+            {program.type === 'SUMMIT' && (
+              <button
+                type="button"
+                onClick={() => setVolunteerOpen(true)}
+                className="btn btn-outline mt-3 w-full"
+              >
+                Volunteer for this program
+              </button>
+            )}
           </aside>
         </div>
       </main>
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="program_detail" agenda={agenda} speakers={program.speakers || []} />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerOpen && <VolunteerModal program={program} settings={settings} onClose={() => setVolunteerOpen(false)} />}
+      {volunteerOpen && program.type === 'SUMMIT' && <VolunteerModal program={program} settings={settings} onClose={() => setVolunteerOpen(false)} />}
     </div>
   );
 }

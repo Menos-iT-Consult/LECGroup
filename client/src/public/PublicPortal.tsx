@@ -92,7 +92,9 @@ export function PublicPortal() {
                 program={program}
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
                 onRegister={setSelected}
-                onVolunteer={setVolunteerProgram}
+                onVolunteer={program => {
+                  if (program.type === 'SUMMIT') setVolunteerProgram(program);
+                }}
               />
             )) : (
             <div className="card col-span-full p-6 text-sm text-slate-600">
@@ -104,7 +106,7 @@ export function PublicPortal() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
+      {volunteerProgram?.type === 'SUMMIT' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

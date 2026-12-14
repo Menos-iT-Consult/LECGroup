@@ -53,9 +53,9 @@ export function ProgramCard({
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${percent}%` }} /></div>
         </div>
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>
-          <button onClick={() => onRegister(program)} className="btn btn-primary px-3">Register <ArrowRight size={17}/></button>
+        <div className={`mt-5 grid gap-2 ${program.type === 'SUMMIT' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {program.type === 'SUMMIT' && <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>}
+          <button onClick={() => onRegister(program)} className="btn btn-primary px-3">{program.type === 'MASTERCLASS' ? 'Apply' : 'Register'} <ArrowRight size={17}/></button>
         </div>
         {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">
           {googleCalendarUrl(program) && <a href={googleCalendarUrl(program)!} target="_blank" rel="noopener noreferrer" className="hover:underline">Add to calendar</a>}

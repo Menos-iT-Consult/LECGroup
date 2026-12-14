@@ -47,7 +47,7 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
       </section>
       <main className="mx-auto max-w-7xl px-5 py-16">
         <div className="mb-8">
-          <p className="text-xs font-black uppercase tracking-[.25em] text-[#a47a10]">Discover &amp; Register</p>
+          <p className="text-xs font-black uppercase tracking-[.25em] text-[#a47a10]">{masterclasses ? 'Discover & Apply' : 'Discover & Register'}</p>
           <h2 className="section-title mt-3">{masterclasses ? 'Available Masterclasses' : 'Upcoming Campus Programs'}</h2>
           <label className="relative mt-5 block max-w-md"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><span className="sr-only">Search programs</span><input className="input pl-10" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name, location or topic" /></label>
         </div>
@@ -61,7 +61,9 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
                 program={program}
                 fallbackBanner={masterclasses ? '/images/campus-impact.png' : '/images/summit-2026.png'}
                 onRegister={setSelected}
-                onVolunteer={setVolunteerProgram}
+                onVolunteer={program => {
+                  if (program.type === 'SUMMIT') setVolunteerProgram(program);
+                }}
               />
             ))}
           </div>
@@ -70,7 +72,7 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
       {!masterclasses && <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="programs" />}
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
+      {volunteerProgram?.type === 'SUMMIT' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }
