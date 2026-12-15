@@ -140,7 +140,18 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
         control = <select className={inputClass} name={name} required={required}><option value="">Select an option</option>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>;
         break;
       case 'checkbox':
-        control = <label className="form-choice-control flex items-center gap-2 text-sm"><input type="checkbox" name={name} value="true" required={required} />Yes</label>;
+        control = (
+          <div className="grid gap-2">
+            <label className="form-choice-control flex items-center gap-2 text-sm">
+              <input type="radio" name={name} value="true" required={required} />
+              Yes
+            </label>
+            <label className="form-choice-control flex items-center gap-2 text-sm">
+              <input type="radio" name={name} value="false" required={required} />
+              No
+            </label>
+          </div>
+        );
         break;
       default:
         control = <input className={inputClass} name={name} type={field.type === 'short_text' ? 'text' : field.type} required={required} />;
@@ -152,7 +163,10 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
 export function collectCustomAnswers(form: FormData, fields: FormQuestion[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter(field => field.visible !== false).map(field => {
     const name = `custom_${field.id}`;
-    if (field.type === 'checkbox') return [field.id, form.has(name)];
+    if (field.type === 'checkbox') {
+      const answer = form.get(name);
+      return [field.id, answer === null ? (field.required ? null : false) : answer === 'true'];
+    }
     if (field.type === 'multiple_choice') {
       const selected = form.getAll(name).map(String);
       const otherValue = otherOptionValue(field.id);

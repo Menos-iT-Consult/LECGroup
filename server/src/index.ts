@@ -402,7 +402,7 @@ async function validateCustomAnswers(formKey: FormKey, answers: unknown): Promis
       continue;
     }
     const answer = parsedAnswers[field.id];
-    const isEmpty = answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0) || (field.type === 'checkbox' && answer === false);
+    const isEmpty = answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0);
     if (field.required && isEmpty) throw new FormAnswerError(`${field.label} is required`);
     if (isEmpty) continue;
 
@@ -2381,15 +2381,17 @@ app.use((req, res) => {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <title>Page Not Found | LEC Group</title>
     <style>
-      @font-face { font-family: "Chinese Rocks Rg"; src: url("/fonts/chinese-rocks-rg.otf") format("opentype"); font-display: swap; }
       * { box-sizing: border-box; }
-      body { display: grid; min-height: 100vh; margin: 0; padding: 24px; place-items: center; background: #f7f5ef; color: #163126; font-family: Arial, sans-serif; }
+      body { display: grid; min-height: 100vh; margin: 0; padding: 24px; place-items: center; background: #f7f5ef; color: #163126; font-family: "League Spartan", Arial, sans-serif; }
       main { width: min(100%, 680px); padding: clamp(32px, 7vw, 64px); border: 1px solid #e3e7e2; border-radius: 28px; background: #fff; box-shadow: 0 24px 80px rgba(11,42,32,.09); text-align: center; }
       img { width: 132px; height: auto; }
       .eyebrow { margin: 36px 0 10px; color: #94700d; font-size: 12px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
-      h1 { margin: 0; color: #12372a; font-family: "Chinese Rocks Rg", Arial, sans-serif; font-size: clamp(42px, 9vw, 68px); font-weight: 400; line-height: 1; }
+      h1 { margin: 0; color: #12372a; font-family: "League Spartan", Arial, sans-serif; font-size: clamp(42px, 9vw, 68px); font-weight: 400; line-height: 1; }
       p { max-width: 430px; margin: 18px auto 28px; color: #64736a; line-height: 1.7; }
       nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
       nav a { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; padding: 0 20px; border: 1px solid #12372a; border-radius: 999px; color: #12372a; font-size: 14px; font-weight: 700; text-decoration: none; }

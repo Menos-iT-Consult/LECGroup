@@ -12,7 +12,7 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
   { value: 'single_choice', label: 'Multiple choice (one answer)' },
   { value: 'multiple_choice', label: 'Checkboxes (multiple answers)' },
   { value: 'dropdown', label: 'Dropdown' },
-  { value: 'checkbox', label: 'Yes / no checkbox' }
+  { value: 'checkbox', label: 'Yes / no (radio buttons)' }
 ];
 
 const choiceQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice', 'dropdown'];
