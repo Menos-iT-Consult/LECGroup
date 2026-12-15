@@ -4,9 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
 import { resolve } from 'node:path';
 
-function volunteerRoute(): Plugin {
+function programFormRoutes(): Plugin {
   return {
-    name: 'volunteer-route',
+    name: 'program-form-routes',
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
         if (!request.url) {
@@ -14,8 +14,9 @@ function volunteerRoute(): Plugin {
           return;
         }
         const [pathname, query] = request.url.split('?', 2);
-        if (/^\/[^/]+\/volunteer\/?$/.test(pathname)) {
-          request.url = `/volunteer/index.html${query ? `?${query}` : ''}`;
+        const match = pathname.match(/^\/[^/]+\/(register|volunteer)\/?$/);
+        if (match) {
+          request.url = `/${match[1]}/index.html${query ? `?${query}` : ''}`;
         }
         next();
       });
@@ -24,7 +25,7 @@ function volunteerRoute(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), volunteerRoute()],
+  plugins: [react(), tailwindcss(), programFormRoutes()],
   server: {
     port: 5173,
     proxy: { '/api': 'http://localhost:5000' }
@@ -44,7 +45,8 @@ export default defineConfig({
         privacy: resolve(__dirname, 'privacy/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
         cookies: resolve(__dirname, 'cookies/index.html'),
-        volunteer: resolve(__dirname, 'volunteer/index.html')
+        volunteer: resolve(__dirname, 'volunteer/index.html'),
+        register: resolve(__dirname, 'register/index.html')
       }
     }
   }

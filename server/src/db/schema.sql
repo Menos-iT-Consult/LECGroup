@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS programs (
   price_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
   volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
   volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  registration_enabled BOOLEAN NOT NULL DEFAULT true,
+  volunteer_enabled BOOLEAN NOT NULL DEFAULT true,
   banner_url TEXT,
   highlights JSONB DEFAULT '[]',
   status program_status NOT NULL DEFAULT 'OPEN',
@@ -49,10 +51,12 @@ ALTER TABLE programs
   ADD COLUMN IF NOT EXISTS start_date TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS end_date TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00;
+  ADD COLUMN IF NOT EXISTS volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  ADD COLUMN IF NOT EXISTS registration_enabled BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS volunteer_enabled BOOLEAN NOT NULL DEFAULT true;
 
 UPDATE programs
-SET volunteer_fee_enabled = false, volunteer_fee_ghs = 0
+SET volunteer_fee_enabled = false, volunteer_fee_ghs = 0, volunteer_enabled = false
 WHERE type = 'MASTERCLASS';
 
 UPDATE programs

@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { jsPDF } from 'jspdf';
-import { ArrowRight, CheckCircle2, Download, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import type { FormQuestion, PaymentSettings, Program, Registration } from '../types';
 import { CustomQuestionFields, collectCustomAnswers } from './CustomQuestionFields';
 import { MomoCopyButton } from '../components/MomoCopyButton';
+import { Footer, Header } from '../components/SiteChrome';
 
-export function RegistrationModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
+export function RegistrationForm({ program, settings }: { program: Program; settings: PaymentSettings }) {
   const isMasterclass = program.type === 'MASTERCLASS';
   const formKey = isMasterclass ? 'masterclass' : 'registration';
   const momoNumber = settings.fallback_number || '024 504 0255';
@@ -79,13 +80,23 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-3">
-      <div className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white">
-        <div className="flex items-center justify-between border-b px-5 py-4">
-          <div><p className="text-xs font-black text-amber-600">{isMasterclass ? 'APPLY FOR' : 'REGISTER FOR'}</p><h3 className="font-black">{program.title}</h3></div>
-          <button onClick={onClose}><X /></button>
-        </div>
-        <div className="p-5">
+    <div>
+      <Header />
+      <main>
+        <section className="hero-section programs-hero text-white">
+          <div className="relative z-10 mx-auto max-w-7xl px-5 py-12 md:py-16">
+            <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn border border-white/35 text-white">Back to program</a>
+            <p className="hero-kicker mt-8">{isMasterclass ? 'Masterclass application' : 'Program registration'}</p>
+            <h1 className="hero-title mt-4">{program.title}</h1>
+          </div>
+        </section>
+        <section className="mx-auto max-w-3xl px-5 py-12">
+          <div className="card overflow-hidden">
+            <div className="border-b px-5 py-4">
+              <p className="text-xs font-black text-amber-600">{isMasterclass ? 'APPLY FOR' : 'REGISTER FOR'}</p>
+              <h2 className="font-black">{program.title}</h2>
+            </div>
+            <div className="p-5">
           {step === 1 && (
             <form onSubmit={submit} className="grid gap-3">
               <input className="input" name="full_name" placeholder="Full name" required />
@@ -156,10 +167,14 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
                   pdf.save(`${registration.ticket_code}.pdf`);
                 }} className="btn btn-gold"><Download size={16}/> Download PDF</button>
               </div>
+              <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline mt-5 w-full">Back to program</a>
             </div>
           )}
-        </div>
-      </div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <Footer />
     </div>
   );
 }

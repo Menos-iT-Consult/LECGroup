@@ -73,6 +73,20 @@
       }
     },
     {
+      "source": "/:programSlug/register",
+      "destination": {
+        "service": "client",
+        "path": "/register/"
+      }
+    },
+    {
+      "source": "/:programSlug/register/",
+      "destination": {
+        "service": "client",
+        "path": "/register/"
+      }
+    },
+    {
       "source": "/programs",
       "destination": {
         "service": "client"

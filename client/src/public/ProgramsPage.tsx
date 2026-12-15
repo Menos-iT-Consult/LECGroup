@@ -2,15 +2,12 @@ import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { Footer, Header } from '../components/SiteChrome';
-import type { PageSettings, PaymentSettings, Program, PublicPageContent } from '../types';
+import type { PageSettings, Program, PublicPageContent } from '../types';
 import { ProgramCard } from './ProgramCard';
 import { PublicPageContentBlocks } from './PublicPageContentBlocks';
-import { RegistrationModal } from './RegistrationModal';
 
 export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolean }) {
   const [programs, setPrograms] = useState<Program[]>([]);
-  const [settings, setSettings] = useState<PaymentSettings>({});
-  const [selected, setSelected] = useState<Program | null>(null);
   const [search, setSearch] = useState<string>('');
   const [filter, setFilter] = useState<'ALL' | 'SUMMIT' | 'OTHER'>('ALL');
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
@@ -18,7 +15,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
 
   useEffect(() => {
     api<Program[]>('/api/programs').then(setPrograms).catch(console.error);
-    api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(console.error);
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
     if (!masterclasses) api<PublicPageContent>('/api/content/home').then(setContent).catch(console.error);
   }, [masterclasses]);
@@ -68,7 +64,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
                 key={program.id}
                 program={program}
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
-                onRegister={setSelected}
               />
             ))}
           </div>
@@ -76,7 +71,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
       </main>
       {!masterclasses && <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="programs" />}
       <Footer />
-      {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
     </div>
   );
 }

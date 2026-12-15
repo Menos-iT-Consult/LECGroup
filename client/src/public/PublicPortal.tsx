@@ -2,17 +2,14 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { Footer, Header } from '../components/SiteChrome';
-import type { PageSettings, PaymentSettings, Program, ProgramType, PublicPageContent } from '../types';
+import type { PageSettings, Program, ProgramType, PublicPageContent } from '../types';
 import { PublicPageContentBlocks } from './PublicPageContentBlocks';
-import { RegistrationModal } from './RegistrationModal';
 import { ProgramCard } from './ProgramCard';
 
 export function PublicPortal() {
   const [programs, setPrograms] = useState<Program[]>([]);
-  const [settings, setSettings] = useState<PaymentSettings>({});
   const [filter, setFilter] = useState<'ALL' | ProgramType>('ALL');
   const [search, setSearch] = useState<string>('');
-  const [selected, setSelected] = useState<Program | null>(null);
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
   const [content, setContent] = useState<PublicPageContent>({});
   const [programsLoading, setProgramsLoading] = useState(true);
@@ -25,7 +22,6 @@ export function PublicPortal() {
         setProgramsError(errorMessage(error));
       })
       .finally(() => setProgramsLoading(false));
-    api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(console.error);
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(console.error);
     api<PublicPageContent>('/api/content/home').then(setContent).catch(console.error);
   }, []);
@@ -89,7 +85,6 @@ export function PublicPortal() {
                 key={program.id}
                 program={program}
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
-                onRegister={setSelected}
               />
             )) : (
             <div className="card col-span-full p-6 text-sm text-slate-600">
@@ -100,7 +95,6 @@ export function PublicPortal() {
       </section>
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
       <Footer />
-      {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
     </div>
   );
 }

@@ -43,13 +43,13 @@ function VolunteerPage() {
     return () => { active = false; };
   }, [slug]);
 
-  if (!loading && program && program.type === 'MASTERCLASS') {
+  if (!loading && program && (program.type === 'MASTERCLASS' || program.volunteer_enabled === false)) {
     return (
       <div>
         <Header />
         <main className="mx-auto max-w-3xl px-5 py-20 text-center">
           <h1 className="section-title">Volunteer applications unavailable</h1>
-          <p className="mt-4 text-slate-600">This program does not accept volunteer applications.</p>
+          <p className="mt-4 text-slate-600">{program.type === 'MASTERCLASS' ? 'Masterclasses do not accept volunteer applications.' : 'Volunteer applications are not enabled for this program.'}</p>
           <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-primary mt-6">Back to program</a>
         </main>
         <Footer />

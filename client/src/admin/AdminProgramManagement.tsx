@@ -27,6 +27,8 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
       end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
       capacity: Number(form.get('capacity')),
       price_ghs: Number(form.get('price_ghs') || 0),
+      registration_enabled: form.has('registration_enabled'),
+      volunteer_enabled: type !== 'MASTERCLASS' && form.has('volunteer_enabled'),
       volunteer_fee_enabled: type !== 'MASTERCLASS' && form.has('volunteer_fee_enabled'),
       volunteer_fee_ghs: type !== 'MASTERCLASS' ? Number(form.get('volunteer_fee_ghs') || 0) : 0,
       status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
@@ -100,8 +102,16 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
           <div className="md:col-span-2"><ImagePicker name="banner_url" label="Program banner" defaultValue={editing?.banner_url || ''} required /></div>
           <select className="input" name="status" defaultValue={editing?.status}><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
           <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program</label>
+          <label className="flex items-center gap-2 p-2 md:col-span-2">
+            <input type="checkbox" name="registration_enabled" defaultChecked={editing?.registration_enabled !== false} />
+            Enable {programType === 'MASTERCLASS' ? 'Apply' : 'Register'} button
+          </label>
           {programType !== 'MASTERCLASS' ? (
             <>
+              <label className="flex items-center gap-2 p-2 md:col-span-2">
+                <input type="checkbox" name="volunteer_enabled" defaultChecked={editing?.volunteer_enabled !== false} />
+                Enable Volunteer button
+              </label>
               <label className="flex items-center gap-2 p-2 md:col-span-2"><input type="checkbox" name="volunteer_fee_enabled" defaultChecked={editing?.volunteer_fee_enabled === true}/> Require non-refundable volunteer application fee</label>
               <label className="grid gap-1 text-sm font-bold md:col-span-2">Volunteer application fee (GHS)<input className="input" name="volunteer_fee_ghs" type="number" min="0" step=".01" defaultValue={editing?.volunteer_fee_ghs ?? 0} /><span className="font-normal text-slate-500">The fee applies to each volunteer application for this program. Set an amount above zero when enabling it.</span></label>
             </>

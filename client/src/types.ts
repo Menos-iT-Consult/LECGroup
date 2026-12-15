@@ -18,6 +18,8 @@ export interface Program {
   price_ghs: number | string;
   volunteer_fee_enabled?: boolean;
   volunteer_fee_ghs?: number | string;
+  registration_enabled?: boolean;
+  volunteer_enabled?: boolean;
   banner_url?: string | null;
   start_date?: string | null;
   end_date?: string | null;

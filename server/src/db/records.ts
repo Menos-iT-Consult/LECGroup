@@ -17,6 +17,8 @@ export interface ProgramRecord extends QueryResultRow {
   price_ghs: string;
   volunteer_fee_enabled: boolean;
   volunteer_fee_ghs: string;
+  registration_enabled: boolean;
+  volunteer_enabled: boolean;
   banner_url: string | null;
   status: 'OPEN' | 'CLOSED' | 'DRAFT';
 }

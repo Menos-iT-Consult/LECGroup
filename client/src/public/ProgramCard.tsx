@@ -4,12 +4,10 @@ import { directionsUrl, googleCalendarUrl, programTypeLabel } from './program-ut
 
 export function ProgramCard({
   program,
-  fallbackBanner,
-  onRegister
+  fallbackBanner
 }: {
   program: Program;
   fallbackBanner: string;
-  onRegister: (program: Program) => void;
 }) {
   const capacity = Number(program.capacity);
   const remainingValue = Number(program.remaining_seats);
@@ -70,10 +68,12 @@ export function ProgramCard({
             </div>
           )}
         </div>
-        <div className={`mt-5 grid gap-2 ${program.type !== 'MASTERCLASS' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {program.type !== 'MASTERCLASS' && <a href={`/${encodeURIComponent(program.slug)}/volunteer`} className="btn btn-outline px-3">Volunteer</a>}
-          <button onClick={() => onRegister(program)} className="btn btn-primary px-3">{program.type === 'MASTERCLASS' ? 'Apply' : 'Register'} <ArrowRight size={17}/></button>
-        </div>
+        {(program.registration_enabled !== false || (program.type !== 'MASTERCLASS' && program.volunteer_enabled !== false)) && (
+          <div className={`mt-5 grid gap-2 ${program.registration_enabled !== false && program.type !== 'MASTERCLASS' && program.volunteer_enabled !== false ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {program.type !== 'MASTERCLASS' && program.volunteer_enabled !== false && <a href={`/${encodeURIComponent(program.slug)}/volunteer`} className="btn btn-outline px-3">Volunteer</a>}
+            {program.registration_enabled !== false && <a href={`/${encodeURIComponent(program.slug)}/register`} className="btn btn-primary px-3">{program.type === 'MASTERCLASS' ? 'Apply' : 'Register'} <ArrowRight size={17}/></a>}
+          </div>
+        )}
         {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">
           {googleCalendarUrl(program) && <a href={googleCalendarUrl(program)!} target="_blank" rel="noopener noreferrer" className="hover:underline">Add to calendar</a>}
           {directionsUrl(program) && <a href={directionsUrl(program)!} target="_blank" rel="noopener noreferrer" className="hover:underline">Get directions</a>}

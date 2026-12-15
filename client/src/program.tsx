@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
-import { directionsUrl, Footer, googleCalendarUrl, Header, PublicPageContentBlocks, RegistrationModal } from './App';
-import type { ContentSpeaker, PageSettings, PaymentSettings, Program, ProgramAgendaItem, PublicPageContent, Registration } from './types';
+import { directionsUrl, Footer, googleCalendarUrl, Header, PublicPageContentBlocks } from './App';
+import type { ContentSpeaker, PageSettings, Program, ProgramAgendaItem, PublicPageContent, Registration } from './types';
 import { programTypeLabel } from './public/program-utils';
 import './styles.css';
 
@@ -128,11 +128,9 @@ function ProgramDetail() {
   const [program, setProgram] = useState<(Program & { speakers?: ContentSpeaker[] }) | null>(null);
   const [programLoading, setProgramLoading] = useState(true);
   const [programError, setProgramError] = useState<string | null>(null);
-  const [settings, setSettings] = useState<PaymentSettings>({});
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
   const [content, setContent] = useState<PublicPageContent>({});
   const [agenda, setAgenda] = useState<ProgramAgendaItem[]>([]);
-  const [selected, setSelected] = useState<Program | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [waitingSent, setWaitingSent] = useState(false);
 
@@ -164,7 +162,6 @@ function ProgramDetail() {
       setProgramError('Program not found');
       setProgramLoading(false);
     }
-    api<PaymentSettings>('/api/settings/payment').then(setSettings).catch(() => {});
     api<PageSettings>('/api/settings/pages').then(setPageSettings).catch(() => {});
     api<PublicPageContent>('/api/content/home').then(setContent).catch(() => {});
     if (slug) api<{ agenda: typeof agenda }>(`/api/programs/${slug}/agenda`).then(result => setAgenda(result.agenda)).catch(() => {});
@@ -246,24 +243,28 @@ function ProgramDetail() {
           <aside className="card h-fit p-6">
             <p className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Application' : 'Registration'}</p>
             <div className="mt-2 text-3xl font-black text-emerald-950">{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</div>
-            <p className="mt-3 text-sm text-slate-600">{Number(program.remaining_seats || 0)} seats remaining</p>
-            {Number(program.remaining_seats || 0) > 0 ? (
-              <button onClick={() => setSelected(program)} className="btn btn-primary mt-5 w-full">{program.type === 'MASTERCLASS' ? 'Apply Now' : 'Register Now'} <ArrowRight size={17}/></button>
-            ) : (
+            {program.registration_enabled !== false && (
               <>
-                <button onClick={() => setWaiting(value => !value)} className="btn btn-gold mt-5 w-full">Join Waiting List</button>
-                {waiting && (
-                  waitingSent ? <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">You have joined the waiting list.</div> :
-                  <form onSubmit={joinWaitingList} className="mt-4 grid gap-2">
-                    <input className="input" name="full_name" placeholder="Full name" required />
-                    <input className="input" name="email" type="email" placeholder="Email" required />
-                    <input className="input" name="phone" placeholder="Phone" required />
-                    <button className="btn btn-primary">Join List</button>
-                  </form>
+                <p className="mt-3 text-sm text-slate-600">{Number(program.remaining_seats || 0)} seats remaining</p>
+                {Number(program.remaining_seats || 0) > 0 ? (
+                  <a href={`/${encodeURIComponent(program.slug)}/register`} className="btn btn-primary mt-5 w-full">{program.type === 'MASTERCLASS' ? 'Apply Now' : 'Register Now'} <ArrowRight size={17}/></a>
+                ) : (
+                  <>
+                    <button onClick={() => setWaiting(value => !value)} className="btn btn-gold mt-5 w-full">Join Waiting List</button>
+                    {waiting && (
+                      waitingSent ? <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">You have joined the waiting list.</div> :
+                      <form onSubmit={joinWaitingList} className="mt-4 grid gap-2">
+                        <input className="input" name="full_name" placeholder="Full name" required />
+                        <input className="input" name="email" type="email" placeholder="Email" required />
+                        <input className="input" name="phone" placeholder="Phone" required />
+                        <button className="btn btn-primary">Join List</button>
+                      </form>
+                    )}
+                  </>
                 )}
               </>
             )}
-            {program.type !== 'MASTERCLASS' && (
+            {program.type !== 'MASTERCLASS' && program.volunteer_enabled !== false && (
               <a
                 href={`/${encodeURIComponent(program.slug)}/volunteer`}
                 className="btn btn-outline mt-3 w-full"
@@ -276,7 +277,6 @@ function ProgramDetail() {
       </main>
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="program_detail" agenda={agenda} speakers={program.speakers || []} />
       <Footer />
-      {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
     </div>
   );
 }
