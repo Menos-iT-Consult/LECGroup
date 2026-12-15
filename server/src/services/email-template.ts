@@ -77,7 +77,7 @@ export function renderEmailTemplate({
             <tr>
               <td style="padding-top:22px;color:#718078;font-size:12px;line-height:1.6;">
                 LEC Group<br>
-                Home of Success Africa Summit &amp; LEC Masterclasses.
+                LEC Group programs and experiences.
               </td>
             </tr>
           </table>

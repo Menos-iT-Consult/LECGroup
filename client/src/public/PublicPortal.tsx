@@ -32,7 +32,7 @@ export function PublicPortal() {
     api<PublicPageContent>('/api/content/home').then(setContent).catch(console.error);
   }, []);
   const shown = programs.filter(program => {
-    const matchesType = filter === 'ALL' || (filter === 'SUMMIT' ? program.type === 'SUMMIT' : program.type === 'MASTERCLASS');
+    const matchesType = filter === 'ALL' || program.type === filter;
     const term = search.trim().toLocaleLowerCase();
     const matchesSearch = !term || [program.title, program.description, program.venue, program.city, program.category].some(value => value?.toLocaleLowerCase().includes(term));
     return matchesType && matchesSearch;
@@ -63,7 +63,7 @@ export function PublicPortal() {
           <div><p className="text-xs font-black uppercase tracking-[.25em] text-[#a47a10]">Discover &amp; Register</p><h2 className="section-title mt-3">Upcoming Experiences</h2></div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <label className="relative block w-full sm:max-w-xs"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><span className="sr-only">Search programs</span><input className="input pl-10" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search experiences" /></label>
-            <div className="flex flex-wrap gap-2">{([['ALL','All Programs'],['SUMMIT','Campus Summits'],['MASTERCLASS','Masterclasses']] as const).map(([value,label]) => <button key={value} onClick={() => setFilter(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${filter === value ? 'emerald text-white' : 'border border-[#d5dad5] bg-white text-slate-600'}`}>{label}</button>)}</div>
+            <div className="flex flex-wrap gap-2">{([['ALL','All Programs'],['SUMMIT','Campus Summits'],['MASTERCLASS','Masterclasses'],['OTHER','Other Programs']] as const).map(([value,label]) => <button key={value} onClick={() => setFilter(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${filter === value ? 'emerald text-white' : 'border border-[#d5dad5] bg-white text-slate-600'}`}>{label}</button>)}</div>
           </div>
         </div>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -93,7 +93,7 @@ export function PublicPortal() {
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
                 onRegister={setSelected}
                 onVolunteer={program => {
-                  if (program.type === 'SUMMIT') setVolunteerProgram(program);
+                  if (program.type !== 'MASTERCLASS') setVolunteerProgram(program);
                 }}
               />
             )) : (
@@ -106,7 +106,7 @@ export function PublicPortal() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram?.type === 'SUMMIT' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
+      {volunteerProgram && volunteerProgram.type !== 'MASTERCLASS' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

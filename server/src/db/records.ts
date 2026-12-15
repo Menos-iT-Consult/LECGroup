@@ -4,7 +4,7 @@ export interface ProgramRecord extends QueryResultRow {
   id: string;
   title: string;
   slug: string;
-  type: 'SUMMIT' | 'MASTERCLASS';
+  type: 'SUMMIT' | 'MASTERCLASS' | 'OTHER';
   category: string | null;
   description: string | null;
   venue: string | null;

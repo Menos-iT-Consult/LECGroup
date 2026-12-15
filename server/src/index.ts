@@ -608,7 +608,7 @@ app.get('/api/share/program/:slug', async (req, res, next) => {
 
     const title = `${program.title} | LEC Group`;
     const description = (program.description?.replace(/\s+/g, ' ').trim()
-      || `${program.type === 'SUMMIT' ? 'Success Africa Summit' : 'LEC Masterclass'} by LEC Group.`)
+      || `${program.type === 'SUMMIT' ? 'Success Africa Summit' : program.type === 'MASTERCLASS' ? 'LEC Masterclass' : program.category?.trim() || 'Other'} by LEC Group.`)
       .slice(0, 300);
     const safeTitle = htmlEscape(title);
     const safeDescription = htmlEscape(description);
@@ -741,7 +741,7 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
     const program = await pool.query<{
       id: string;
       title: string;
-      type: 'SUMMIT' | 'MASTERCLASS';
+      type: 'SUMMIT' | 'MASTERCLASS' | 'OTHER';
       volunteer_fee_enabled: boolean;
       volunteer_fee_ghs: string;
     }>(
@@ -1004,13 +1004,13 @@ app.post('/api/registrations', async (req, res, next) => {
     const pageSettings = await loadPageSettings();
     const messageValues = { name: data.full_name, ticket_code: ticketCodeValue, program: program.title, date: program.date_display, venue: program.venue, city: program.city };
     if (paymentStatus === 'FREE') {
-      await sendTrackedSms(phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Your Success Africa pass is confirmed. Ticket: {ticket_code}. {program}.'), messageValues), 'registration_confirmation', program.id, registration.id);
+      await sendTrackedSms(phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Your {program} registration is confirmed. Ticket: {ticket_code}.'), messageValues), 'registration_confirmation', program.id, registration.id);
       await sendTrackedEmail(
         data.email,
-        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your {program} registration is confirmed'), messageValues),
         applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), messageValues),
-        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), messageValues),
-        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed for {program}'), messageValues),
+        applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your {program} ticket details are ready.'), messageValues),
         ticketCodeValue
       );
     } else if (paymentStatus === 'PENDING_VERIFY') {
@@ -1047,7 +1047,7 @@ app.post('/api/waiting-list', async (req, res, next) => {
     const variables = { name: data.full_name, program: program.rows[0].title };
     await sendTrackedEmail(
       data.email,
-      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_subject', 'Success Africa waitlist confirmation'), variables),
+      applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_subject', 'Waitlist confirmation for {program}'), variables),
       applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_body', 'You have been added to the waitlist for {program}. We will contact you if a place becomes available.'), variables),
       applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_heading', 'You are on the waitlist'), variables),
       applyMessageTemplate(messageTemplate(pageSettings, 'waitlist_email_preheader', 'We will contact you if a place becomes available.'), variables)
@@ -1099,13 +1099,13 @@ app.get('/api/registrations/:id/payment-status', async (req, res, next) => {
       if (rowCount) {
         const pageSettings = await loadPageSettings();
         const values = { name: registration.full_name, ticket_code: registration.ticket_code, program: registration.title, date: registration.date_display, venue: registration.venue };
-        await sendTrackedSms(registration.phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Payment confirmed! Your seat is secured. Ticket: {ticket_code}. {program}.'), values), 'payment_confirmed', registration.program_id, registration.id);
+        await sendTrackedSms(registration.phone, applyMessageTemplate(messageTemplate(pageSettings, 'registration_sms_template', 'Payment confirmed for {program}. Your seat is secured. Ticket: {ticket_code}.'), values), 'payment_confirmed', registration.program_id, registration.id);
         await sendTrackedEmail(
           registration.email,
-          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_subject', 'Your {program} registration is confirmed'), values),
           applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
-          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed'), values),
-          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_heading', 'Registration confirmed for {program}'), values),
+          applyMessageTemplate(messageTemplate(pageSettings, 'registration_email_preheader', 'Your {program} ticket details are ready.'), values),
           registration.ticket_code
         );
       }
@@ -1710,7 +1710,7 @@ app.get('/api/admin/volunteer-applications/export', requireAdmin, requireRoles('
 app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const s = z.object({
-      title:z.string().trim().min(2).max(200), type:z.enum(['SUMMIT','MASTERCLASS']),
+      title:z.string().trim().min(2).max(200), type:z.enum(['SUMMIT','MASTERCLASS','OTHER']),
       category:z.string().optional(), description:z.string().optional(), venue:z.string().optional(),
       city:z.string().optional(), date_display:z.string().optional(), capacity:z.coerce.number().min(1),
       start_date:z.string().datetime({ offset: true }).nullable().optional(),
@@ -1720,8 +1720,8 @@ app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
       highlights:z.array(z.string()).optional(), status:z.enum(['OPEN','CLOSED','DRAFT']).optional()
     });
     const d = s.parse(req.body);
-    const volunteerFeeEnabled = d.type === 'SUMMIT' && (d.volunteer_fee_enabled || false);
-    const volunteerFee = d.type === 'SUMMIT' ? d.volunteer_fee_ghs || 0 : 0;
+    const volunteerFeeEnabled = d.type !== 'MASTERCLASS' && (d.volunteer_fee_enabled || false);
+    const volunteerFee = d.type !== 'MASTERCLASS' ? d.volunteer_fee_ghs || 0 : 0;
     if (volunteerFeeEnabled && !(Number(volunteerFee) > 0)) {
       return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
     }
@@ -1747,12 +1747,15 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
   try {
     const id = z.string().uuid().parse(req.params.id);
     const d = req.body;
-    const { rows: programRows } = await pool.query<{ type: 'SUMMIT' | 'MASTERCLASS' }>(
+    const { rows: programRows } = await pool.query<{ type: 'SUMMIT' | 'MASTERCLASS' | 'OTHER' }>(
       'SELECT type FROM programs WHERE id=$1',
       [id]
     );
     if (!programRows.length) return res.status(404).json({ error: 'Program not found' });
-    const isMasterclass = programRows[0].type === 'MASTERCLASS';
+    const type = d?.type === undefined
+      ? programRows[0].type
+      : z.enum(['SUMMIT','MASTERCLASS','OTHER']).parse(d.type);
+    const isMasterclass = type === 'MASTERCLASS';
     const title = d?.title === undefined ? null : z.string().trim().min(2).max(200).parse(d.title);
     const volunteerFeeEnabled = isMasterclass ? false : d?.volunteer_fee_enabled === undefined ? null : z.boolean().parse(d.volunteer_fee_enabled);
     const volunteerFee = isMasterclass ? 0 : d?.volunteer_fee_ghs === undefined ? null : z.coerce.number().min(0).parse(d.volunteer_fee_ghs);
@@ -1770,8 +1773,8 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
       }
     }
     const slug = title ? await uniqueProgramSlug(title, id) : null;
-    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date),volunteer_fee_enabled=COALESCE($16,volunteer_fee_enabled),volunteer_fee_ghs=COALESCE($17,volunteer_fee_ghs) WHERE id=$18 RETURNING *`,
-      [title,slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,volunteerFeeEnabled,volunteerFee,id]);
+    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date),volunteer_fee_enabled=COALESCE($16,volunteer_fee_enabled),volunteer_fee_ghs=COALESCE($17,volunteer_fee_ghs),type=COALESCE($19,type) WHERE id=$18 RETURNING *`,
+      [title,slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,volunteerFeeEnabled,volunteerFee,id,type]);
     if (!rows.length) return res.status(404).json({ error: 'Program not found' });
     res.json(rows[0]);
   } catch (error) { next(error); }
@@ -1821,13 +1824,13 @@ app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireR
     if (!rows.length) return res.status(404).json({ error: 'Pending verification not found' });
     const settings = await loadPageSettings();
     const values = { name: rows[0].full_name, ticket_code: rows[0].ticket_code, program: rows[0].title, date: rows[0].date_display, venue: rows[0].venue };
-    await sendTrackedSms(rows[0].phone, applyMessageTemplate(messageTemplate(settings, 'registration_sms_template', 'Payment verified! Your seat is confirmed. Ticket: {ticket_code}. {program}.'), values), 'payment_verified', rows[0].program_id, rows[0].id);
+    await sendTrackedSms(rows[0].phone, applyMessageTemplate(messageTemplate(settings, 'registration_sms_template', 'Payment verified for {program}. Your seat is confirmed. Ticket: {ticket_code}.'), values), 'payment_verified', rows[0].program_id, rows[0].id);
     await sendTrackedEmail(
       rows[0].email,
-      applyMessageTemplate(messageTemplate(settings, 'registration_email_subject', 'Your Success Africa registration is confirmed'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_subject', 'Your {program} registration is confirmed'), values),
       applyMessageTemplate(messageTemplate(settings, 'registration_email_body', 'Your ticket is {ticket_code} for {program}.'), values),
-      applyMessageTemplate(messageTemplate(settings, 'registration_email_heading', 'Registration confirmed'), values),
-      applyMessageTemplate(messageTemplate(settings, 'registration_email_preheader', 'Your Success Africa ticket details are ready.'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_heading', 'Registration confirmed for {program}'), values),
+      applyMessageTemplate(messageTemplate(settings, 'registration_email_preheader', 'Your {program} ticket details are ready.'), values),
       rows[0].ticket_code
     );
     res.json(rows[0]);

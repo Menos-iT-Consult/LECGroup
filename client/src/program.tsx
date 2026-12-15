@@ -4,6 +4,7 @@ import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import { directionsUrl, Footer, googleCalendarUrl, Header, PublicPageContentBlocks, RegistrationModal } from './App';
 import { VolunteerModal } from './components/VolunteerModal';
 import type { ContentSpeaker, PageSettings, PaymentSettings, Program, ProgramAgendaItem, PublicPageContent, Registration } from './types';
+import { programTypeLabel } from './public/program-utils';
 import './styles.css';
 
 const api = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
@@ -29,7 +30,7 @@ function setMetaTag(attribute: 'name' | 'property', key: string, content: string
 function updateProgramMetadata(program: Program) {
   const canonicalUrl = new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, canonicalSiteUrl).toString();
   const description = (program.description?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-    || `${program.type === 'SUMMIT' ? 'Success Africa Summit' : 'LEC Masterclass'} by LEC Group.`)
+    || `${programTypeLabel(program)} by LEC Group.`)
     .slice(0, 160);
   const fallbackImageUrl = new URL('/images/LEC-logo.png', canonicalSiteUrl).toString();
   let imageUrl = fallbackImageUrl;
@@ -219,7 +220,7 @@ function ProgramDetail() {
       <section className="hero-section program-detail-hero text-white">
         <div className="relative z-10 mx-auto grid max-w-7xl gap-8 px-5 py-16 md:grid-cols-[1.2fr_.8fr] md:py-20">
           <div>
-            <p className="hero-kicker">{program.type === 'SUMMIT' ? 'Campus Summit' : 'LEC Masterclass'}</p>
+            <p className="hero-kicker">{programTypeLabel(program)}</p>
             <h1 className="hero-title mt-6">{program.title}</h1>
             <div className="mt-6 flex flex-wrap gap-5 text-white/80">
               <span className="flex items-center gap-2"><CalendarDays size={18}/>{program.date_display}</span>
@@ -264,7 +265,7 @@ function ProgramDetail() {
                 )}
               </>
             )}
-            {program.type === 'SUMMIT' && (
+            {program.type !== 'MASTERCLASS' && (
               <button
                 type="button"
                 onClick={() => setVolunteerOpen(true)}
@@ -279,7 +280,7 @@ function ProgramDetail() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="program_detail" agenda={agenda} speakers={program.speakers || []} />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerOpen && program.type === 'SUMMIT' && <VolunteerModal program={program} settings={settings} onClose={() => setVolunteerOpen(false)} />}
+      {volunteerOpen && program.type !== 'MASTERCLASS' && <VolunteerModal program={program} settings={settings} onClose={() => setVolunteerOpen(false)} />}
     </div>
   );
 }

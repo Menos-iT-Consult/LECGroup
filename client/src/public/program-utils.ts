@@ -1,5 +1,11 @@
 import type { Program } from '../types';
 
+export function programTypeLabel(program: Pick<Program, 'type' | 'category'>): string {
+  if (program.type === 'SUMMIT') return 'Campus Summit';
+  if (program.type === 'MASTERCLASS') return 'Masterclass';
+  return program.category?.trim() || 'Other';
+}
+
 export function googleCalendarUrl(program: Program): string | null {
   if (!program.start_date) return null;
   const start = new Date(program.start_date);

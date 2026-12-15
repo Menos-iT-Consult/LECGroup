@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import type { Program } from '../types';
-import { directionsUrl, googleCalendarUrl } from './program-utils';
+import { directionsUrl, googleCalendarUrl, programTypeLabel } from './program-utils';
 
 export function ProgramCard({
   program,
@@ -44,7 +44,7 @@ export function ProgramCard({
         className="program-art p-5 text-white"
         style={{ backgroundImage: `linear-gradient(180deg, rgba(11,42,32,.08), rgba(11,42,32,.9)), url("${program.banner_url || fallbackBanner}")` }}
       >
-        <div className="badge absolute right-4 top-4 bg-[#f2c94c] text-[#12372a]">{program.type === 'SUMMIT' ? 'Campus Summit' : 'Masterclass'}</div>
+        <div className="badge absolute right-4 top-4 bg-[#f2c94c] text-[#12372a]">{programTypeLabel(program)}</div>
         <div className="absolute bottom-5 left-5 right-5 display-font text-[1.8rem] leading-[.95] uppercase">{program.title}</div>
       </div>
       <div className="p-5">
@@ -72,8 +72,8 @@ export function ProgramCard({
             </div>
           )}
         </div>
-        <div className={`mt-5 grid gap-2 ${program.type === 'SUMMIT' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {program.type === 'SUMMIT' && <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>}
+        <div className={`mt-5 grid gap-2 ${program.type !== 'MASTERCLASS' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {program.type !== 'MASTERCLASS' && <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>}
           <button onClick={() => onRegister(program)} className="btn btn-primary px-3">{program.type === 'MASTERCLASS' ? 'Apply' : 'Register'} <ArrowRight size={17}/></button>
         </div>
         {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">

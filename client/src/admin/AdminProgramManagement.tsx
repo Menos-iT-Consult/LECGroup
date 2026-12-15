@@ -3,17 +3,19 @@ import type { FormEvent } from 'react';
 import { ImagePicker } from '../components/ImagePicker';
 import { api, errorMessage } from '../lib/api';
 import type { PageSettings, Program } from '../types';
+import { programTypeLabel } from '../public/program-utils';
 
 export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () => void }) {
   const [open, setOpen] = useState<boolean>(false);
   const [editing, setEditing] = useState<Program | null>(null);
-  const [programType, setProgramType] = useState<'SUMMIT' | 'MASTERCLASS'>('SUMMIT');
+  const [programType, setProgramType] = useState<Program['type']>('SUMMIT');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
 
   const programData = (form: FormData) => {
-    const type = form.get('type') === 'MASTERCLASS' ? 'MASTERCLASS' : 'SUMMIT';
+    const formType = form.get('type');
+    const type: Program['type'] = formType === 'MASTERCLASS' || formType === 'OTHER' ? formType : 'SUMMIT';
     return {
       title: String(form.get('title') ?? ''),
       type,
@@ -25,8 +27,8 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
       end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
       capacity: Number(form.get('capacity')),
       price_ghs: Number(form.get('price_ghs') || 0),
-      volunteer_fee_enabled: type === 'SUMMIT' && form.has('volunteer_fee_enabled'),
-      volunteer_fee_ghs: type === 'SUMMIT' ? Number(form.get('volunteer_fee_ghs') || 0) : 0,
+      volunteer_fee_enabled: type !== 'MASTERCLASS' && form.has('volunteer_fee_enabled'),
+      volunteer_fee_ghs: type !== 'MASTERCLASS' ? Number(form.get('volunteer_fee_ghs') || 0) : 0,
       status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
       is_paid: form.get('is_paid') === 'on',
       description: String(form.get('description') ?? ''),
@@ -85,7 +87,10 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
       {open && (
         <form key={editing?.id || 'new-program'} onSubmit={submit} className="card mt-4 grid gap-3 p-5 md:grid-cols-2">
           <input className="input" name="title" defaultValue={editing?.title} placeholder="Program title" required />
-          <select className="input" name="type" defaultValue={editing?.type || 'SUMMIT'} onChange={event => setProgramType(event.target.value === 'MASTERCLASS' ? 'MASTERCLASS' : 'SUMMIT')}><option>SUMMIT</option><option>MASTERCLASS</option></select>
+          <select className="input" name="type" defaultValue={editing?.type || 'SUMMIT'} onChange={event => {
+            const value = event.target.value;
+            setProgramType(value === 'MASTERCLASS' || value === 'OTHER' ? value : 'SUMMIT');
+          }}><option value="SUMMIT">SUMMIT</option><option value="MASTERCLASS">MASTERCLASS</option><option value="OTHER">OTHER</option></select>
           <input className="input" name="category" defaultValue={editing?.category || ''} placeholder="Category" />
           <input className="input" name="venue" defaultValue={editing?.venue || ''} placeholder="Venue" /><input className="input" name="city" defaultValue={editing?.city || ''} placeholder="City" />
           <input className="input" name="date_display" defaultValue={editing?.date_display || ''} placeholder="Date display (e.g. 12 August 2027)" /><input className="input" name="capacity" type="number" defaultValue={editing?.capacity} placeholder="Capacity" required />
@@ -95,7 +100,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
           <div className="md:col-span-2"><ImagePicker name="banner_url" label="Program banner" defaultValue={editing?.banner_url || ''} required /></div>
           <select className="input" name="status" defaultValue={editing?.status}><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
           <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program</label>
-          {programType === 'SUMMIT' ? (
+          {programType !== 'MASTERCLASS' ? (
             <>
               <label className="flex items-center gap-2 p-2 md:col-span-2"><input type="checkbox" name="volunteer_fee_enabled" defaultChecked={editing?.volunteer_fee_enabled === true}/> Require non-refundable volunteer application fee</label>
               <label className="grid gap-1 text-sm font-bold md:col-span-2">Volunteer application fee (GHS)<input className="input" name="volunteer_fee_ghs" type="number" min="0" step=".01" defaultValue={editing?.volunteer_fee_ghs ?? 0} /><span className="font-normal text-slate-500">The fee applies to each volunteer application for this program. Set an amount above zero when enabling it.</span></label>
@@ -106,7 +111,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
           <button className="btn btn-primary md:col-span-2" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save Changes' : 'Publish Program'}</button>
         </form>
       )}
-      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div><div className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Volunteer applications: Not available' : `Volunteer fee: ${program.volunteer_fee_enabled ? `GHS ${Number(program.volunteer_fee_ghs || 0).toFixed(2)}` : 'None'}`}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{program.type}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setProgramType(program.type); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
+      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div><div className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Volunteer applications: Not available' : `Volunteer fee: ${program.volunteer_fee_enabled ? `GHS ${Number(program.volunteer_fee_ghs || 0).toFixed(2)}` : 'None'}`}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{programTypeLabel(program)}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setProgramType(program.type); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
     </div>
   );
 }

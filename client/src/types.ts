@@ -1,4 +1,4 @@
-export type ProgramType = 'SUMMIT' | 'MASTERCLASS';
+export type ProgramType = 'SUMMIT' | 'MASTERCLASS' | 'OTHER';
 export type ProgramStatus = 'OPEN' | 'CLOSED' | 'DRAFT';
 export type PaymentMethod = 'FREE' | 'MOMO_API' | 'MOMO_FALLBACK';
 export type PaymentStatus = 'FREE' | 'PENDING_API' | 'PENDING_VERIFY' | 'PAID' | 'FAILED';

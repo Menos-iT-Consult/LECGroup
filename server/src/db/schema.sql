@@ -1,9 +1,10 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$ BEGIN
-  CREATE TYPE program_type AS ENUM ('SUMMIT', 'MASTERCLASS');
+  CREATE TYPE program_type AS ENUM ('SUMMIT', 'MASTERCLASS', 'OTHER');
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+ALTER TYPE program_type ADD VALUE IF NOT EXISTS 'OTHER';
 DO $$ BEGIN
   CREATE TYPE program_status AS ENUM ('OPEN', 'CLOSED', 'DRAFT');
 EXCEPTION WHEN duplicate_object THEN NULL;
@@ -385,8 +386,8 @@ CREATE TABLE IF NOT EXISTS platform_settings (
     "home_title":"Inspiring Greatness",
     "home_description":"Practical lessons, career insight and transformative mentorship from people with success stories.",
     "programs_kicker":"Across Ghana",
-    "programs_title":"Campus Summits",
-    "programs_description":"Join transformative campus experiences designed to inspire purpose, leadership and action.",
+    "programs_title":"Programs",
+    "programs_description":"Explore upcoming programs and experiences designed to inspire purpose, leadership and action.",
     "masterclasses_kicker":"Practical training",
     "masterclasses_title":"LEC Masterclasses",
     "masterclasses_description":"Build practical leadership, career and financial skills through expert-led hands-on learning.",
@@ -405,8 +406,8 @@ ALTER TABLE platform_settings
     "home_title":"Inspiring Greatness",
     "home_description":"Practical lessons, career insight and transformative mentorship from people with success stories.",
     "programs_kicker":"Across Ghana",
-    "programs_title":"Campus Summits",
-    "programs_description":"Join transformative campus experiences designed to inspire purpose, leadership and action.",
+    "programs_title":"Programs",
+    "programs_description":"Explore upcoming programs and experiences designed to inspire purpose, leadership and action.",
     "masterclasses_kicker":"Practical training",
     "masterclasses_title":"LEC Masterclasses",
     "masterclasses_description":"Build practical leadership, career and financial skills through expert-led hands-on learning.",
@@ -419,6 +420,63 @@ ALTER TABLE platform_settings
   }'::jsonb;
 
 INSERT INTO platform_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{registration_sms_template}',
+  to_jsonb('Your {program} registration is confirmed. Ticket: {ticket_code}.'::text),
+  true
+)
+WHERE page_settings->>'registration_sms_template' = 'Your Success Africa pass is confirmed. Ticket: {ticket_code}. {program}.';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{registration_email_subject}',
+  to_jsonb('Your {program} registration is confirmed'::text),
+  true
+)
+WHERE page_settings->>'registration_email_subject' = 'Your Success Africa registration is confirmed';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{registration_email_heading}',
+  to_jsonb('Registration confirmed for {program}'::text),
+  true
+)
+WHERE page_settings->>'registration_email_heading' = 'Registration confirmed';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{registration_email_preheader}',
+  to_jsonb('Your {program} ticket details are ready.'::text),
+  true
+)
+WHERE page_settings->>'registration_email_preheader' = 'Your Success Africa ticket details are ready.';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{waitlist_email_subject}',
+  to_jsonb('Waitlist confirmation for {program}'::text),
+  true
+)
+WHERE page_settings->>'waitlist_email_subject' = 'Success Africa waitlist confirmation';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(page_settings, '{programs_title}', '"Programs"'::jsonb)
+WHERE page_settings->>'programs_title' = 'Campus Summits';
+
+UPDATE platform_settings
+SET page_settings = jsonb_set(
+  page_settings,
+  '{programs_description}',
+  '"Explore upcoming programs and experiences designed to inspire purpose, leadership and action."'::jsonb
+)
+WHERE page_settings->>'programs_description' = 'Join transformative campus experiences designed to inspire purpose, leadership and action.';
 
 UPDATE form_definitions AS definition
 SET fields = (

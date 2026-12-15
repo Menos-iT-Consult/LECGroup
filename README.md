@@ -33,7 +33,7 @@ The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API 
 ## Independent pages
 
 - `/` — Public programs and registration portal
-- `/programs/` — Independent campus summit listing and registration
+- `/programs/` — Independent campus summit and Other program listing, filters, and registration
 - `/masterclasses/` — Independent masterclass listing and registration
 - `/partner/` — Sponsorship and partnership registration
 - `/program/?slug=...` — Independent program detail, agenda and waiting list
@@ -46,6 +46,8 @@ The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API 
 Set `ADMIN_EMAIL` and `ADMIN_DEFAULT_PASSWORD` before seeding. The seed script activates that email as a super admin with the shared admin password. Admins added through **Admin Roles** receive an email invitation to create an individual password; this also applies to newly invited super admins. Invitation links expire after 48 hours, and SMTP or Resend must be configured for delivery. If updating an existing deployment, set `ADMIN_EMAIL` and rerun `npm run db:seed`; an existing password is preserved. Change the default password after the initial setup. The scanner and `/api/admin/*` routes require the admin session cookie or bearer JWT.
 
 The seed script does not add example programs or speakers. Create and publish those from the admin dashboard.
+
+Create Other programs from **Program Management** by selecting **OTHER**. They use standard registration, may accept volunteer applications, and use the program's Category as the public badge label (or “Other” when Category is blank). The public program filters keep Other programs separate from Campus Summits and Masterclasses.
 
 Use the admin dashboard's **Form Builder** to configure separate questions for summit registration, masterclass applications, partner inquiries, and volunteer applications. Existing form-specific questions are editable there, including labels, required status, and choice options; optional built-in questions can also be hidden. Essential contact and payment fields remain fixed. Questions support short answers, paragraphs, email, number, date, single choice, multiple choice, dropdown, and checkbox answers. Single-choice and checkbox questions can include an **Other** option with a free-text response.
 
