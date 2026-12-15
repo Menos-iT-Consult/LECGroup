@@ -15,24 +15,24 @@ export function RoleAdmin() {
     setError('');
     setNotice('');
     try {
-      const result = await api<{ role: string; email_status?: string }>('/api/admin/roles', {
+      const result = await api<{ role: string; email_status: 'SENT' | 'SKIPPED' | 'FAILED' }>('/api/admin/roles', {
         method: 'POST',
         body: JSON.stringify({ email: String(form.get('email') || ''), role: String(form.get('role') || 'USHER') })
       });
       target.reset();
       refresh();
-      setNotice(result.role !== 'SUPER_ADMIN'
-        ? result.email_status === 'SENT'
-          ? 'Password setup invitation sent by email.'
-          : 'Role added, but the invitation email could not be sent.'
-        : 'Admin role added.');
+      setNotice(result.email_status === 'SENT'
+        ? 'Password setup invitation sent. The link expires in 48 hours.'
+        : result.email_status === 'SKIPPED'
+          ? 'Role added, but no email provider is configured. Configure SMTP or Resend, then add the role again to send a new invitation.'
+          : 'Role added, but invitation delivery failed. Check email delivery logs, then add the role again to retry.');
     } catch (submitError: unknown) {
       setError(errorMessage(submitError));
     }
   };
   return (
     <div className="mt-5 grid gap-5">
-      <p className="text-sm text-slate-600">Super administrators use the shared password. Program administrators, ushers, and finance users receive an email invitation to create their own password.</p>
+      <p className="text-sm text-slate-600">Every role added here receives an email invitation to create an individual password. The initial Super Admin created during database setup can continue using the shared password until invited here.</p>
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
       {notice && <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</div>}
       <form onSubmit={submit} className="card grid gap-3 p-5 md:grid-cols-[1fr_240px_auto]"><input className="input" name="email" type="email" placeholder="Admin email" required /><select className="input" name="role"><option>SUPER_ADMIN</option><option>PROGRAM_ADMIN</option><option>USHER</option><option>FINANCE</option></select><button className="btn btn-primary">Add Role</button></form>

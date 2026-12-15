@@ -67,6 +67,7 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const customAnswers = collectCustomAnswers(form, formQuestions);
     setBusy(true);
     setError('');
     try {
@@ -77,11 +78,11 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
           full_name: String(form.get('full_name') || ''),
           email: String(form.get('email') || ''),
           phone: String(form.get('phone') || ''),
-          preferred_role: String(form.get('preferred_role') || ''),
-          availability: String(form.get('availability') || ''),
-          experience: String(form.get('experience') || ''),
-          motivation: String(form.get('motivation') || ''),
-          custom_answers: collectCustomAnswers(form, formQuestions),
+          preferred_role: String(customAnswers.system_preferred_role || ''),
+          availability: String(customAnswers.system_availability || ''),
+          experience: String(customAnswers.system_experience || ''),
+          motivation: String(customAnswers.system_motivation || ''),
+          custom_answers: customAnswers,
           ...(feeRequired ? {
             payment_method: selectedMethod,
             ...(selectedMethod === 'MOMO_FALLBACK' ? { momo_transaction_id: transactionId } : {})
@@ -190,32 +191,8 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
               Phone
               <input className="input" name="phone" type="tel" autoComplete="tel" minLength={9} maxLength={40} required />
             </label>
-            <label className="grid gap-1 text-sm font-bold text-slate-700">
-              Preferred volunteer role
-              <select className="input" name="preferred_role" required defaultValue="">
-                <option value="" disabled>Select a role</option>
-                <option>Guest welcome and check-in</option>
-                <option>Ushering and attendee support</option>
-                <option>Program and speaker support</option>
-                <option>Media and content</option>
-                <option>Event logistics</option>
-                <option>Other</option>
-              </select>
-            </label>
-            <label className="grid gap-1 text-sm font-bold text-slate-700">
-              Availability
-              <textarea className="input" name="availability" rows={2} maxLength={1000} placeholder="Share the days or times you are available" required />
-            </label>
-            <label className="grid gap-1 text-sm font-bold text-slate-700">
-              Relevant experience <span className="font-normal text-slate-500">(optional)</span>
-              <textarea className="input" name="experience" rows={2} maxLength={3000} placeholder="Previous volunteering or related skills" />
-            </label>
-            <label className="grid gap-1 text-sm font-bold text-slate-700">
-              Why would you like to volunteer?
-              <textarea className="input" name="motivation" rows={3} minLength={10} maxLength={3000} required />
-            </label>
             {formQuestionsLoading
-              ? <p className="py-2 text-sm text-slate-500" role="status">Loading additional questions...</p>
+              ? <p className="py-2 text-sm text-slate-500" role="status">Loading application questions...</p>
               : <CustomQuestionFields fields={formQuestions} />}
             <button className="btn btn-primary w-full" disabled={busy || checkingPayment || formQuestionsLoading || Boolean(formQuestionsError) || paymentStatus === 'PENDING_API' || (feeRequired && paymentMethods.length === 0)}>{busy ? 'Submitting...' : feeRequired ? `Pay GHS ${fee.toFixed(2)} and apply` : 'Submit volunteer application'}</button>
             <p className="text-xs leading-5 text-slate-500">Applications are reviewed by the program team. You will receive an email with their decision.</p>

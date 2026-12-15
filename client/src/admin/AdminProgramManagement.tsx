@@ -142,7 +142,6 @@ export function PageSettingsAdmin({ settings, refresh }: { settings: PageSetting
       partner_description: String(form.get('partner_description') ?? ''),
       partner_heading: String(form.get('partner_heading') ?? ''),
       partner_intro: String(form.get('partner_intro') ?? ''),
-      partner_offerings: String(form.get('partner_offerings') ?? '').split('\n').map(value => value.trim()).filter(Boolean),
       social_facebook: String(form.get('social_facebook') ?? '').trim(),
       social_instagram: String(form.get('social_instagram') ?? '').trim(),
       social_linkedin: String(form.get('social_linkedin') ?? '').trim(),
@@ -218,7 +217,6 @@ export function PageSettingsAdmin({ settings, refresh }: { settings: PageSetting
           <input className="input" name="partner_heading" defaultValue={settings.partner_heading} placeholder="Partner form heading" />
           <textarea className="input" name="partner_description" defaultValue={settings.partner_description} placeholder="Partner page description" rows={3} />
           <textarea className="input md:col-span-2" name="partner_intro" defaultValue={settings.partner_intro} placeholder="Partner section introduction" rows={3} />
-          <textarea className="input md:col-span-2" name="partner_offerings" defaultValue={(settings.partner_offerings || []).join('\n')} placeholder="Partner options, one per line" rows={4} />
         </div>
       </div>
       <div>

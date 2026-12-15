@@ -26,14 +26,15 @@ export function PartnerSection() {
     setSubmitBusy(true);
     const form = new FormData(event.currentTarget);
     const formElement = event.currentTarget;
+    const customAnswers = collectCustomAnswers(form, formQuestions);
     const body: PartnerInquiryInput = {
       organization_name: String(form.get('organization_name') ?? ''),
       contact_person: String(form.get('contact_person') ?? ''),
       email: String(form.get('email') ?? ''),
       phone: String(form.get('phone') ?? ''),
-      interest_type: String(form.get('interest_type') ?? ''),
-      message: String(form.get('message') ?? ''),
-      custom_answers: collectCustomAnswers(form, formQuestions)
+      interest_type: String(customAnswers.system_interest_type ?? ''),
+      message: String(customAnswers.system_message ?? ''),
+      custom_answers: customAnswers
     };
     try {
       await api<{ ok: boolean }>('/api/partners', { method: 'POST', body: JSON.stringify(body) });
@@ -58,8 +59,7 @@ export function PartnerSection() {
           {sent && <div className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">Thank you. Our partnerships team will contact you.</div>}
           <input className="input" name="organization_name" placeholder="Organization name" required />
           <div className="grid gap-3 md:grid-cols-2"><input className="input" name="contact_person" placeholder="Contact person" required /><input className="input" name="email" type="email" placeholder="Work email" required /></div>
-          <div className="grid gap-3 md:grid-cols-2"><input className="input" name="phone" placeholder="Phone number" required /><select className="input" name="interest_type" required>{(pageSettings.partner_offerings?.length ? pageSettings.partner_offerings : ['Corporate Summit Sponsorship','Masterclass Co-Hosting','University / Campus Host']).map(option => <option key={option}>{option}</option>)}</select></div>
-          <textarea className="input" name="message" placeholder="Tell us how you would like to partner" rows={3} />
+          <input className="input" name="phone" placeholder="Phone number" required />
           {questionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{questionsError}</div>}
           {submitError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{submitError}</div>}
           <CustomQuestionFields fields={formQuestions} />

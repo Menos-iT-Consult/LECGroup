@@ -13,8 +13,15 @@ export function ProgramCard({
   onRegister: (program: Program) => void;
   onVolunteer: (program: Program) => void;
 }) {
-  const remaining = Number(program.remaining_seats || 0);
-  const percent = program.capacity ? Math.max(8, Math.min(100, ((program.capacity - remaining) / program.capacity) * 100)) : 0;
+  const capacity = Number(program.capacity);
+  const remainingValue = Number(program.remaining_seats);
+  const hasSeatData = Number.isFinite(capacity)
+    && capacity > 0
+    && program.remaining_seats !== undefined
+    && Number.isFinite(remainingValue);
+  const remaining = hasSeatData ? Math.max(0, Math.min(capacity, remainingValue)) : null;
+  const registered = remaining === null ? null : capacity - remaining;
+  const percent = registered === null ? 0 : (registered / capacity) * 100;
   const detailsUrl = `/program/?slug=${encodeURIComponent(program.slug)}`;
   return (
     <article
@@ -48,10 +55,22 @@ export function ProgramCard({
         <p className="min-h-12 text-sm text-slate-600">{program.description}</p>
         <div className="mt-5">
           <div className="mb-2 flex justify-between text-xs font-bold">
-            <span>{remaining} seats remaining</span>
+            <span>{registered === null ? 'Seat count unavailable' : `${registered} of ${capacity} seats taken`}</span>
             <span className={program.is_paid ? 'text-amber-600' : 'text-emerald-700'}>{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</span>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${percent}%` }} /></div>
+          {registered !== null && (
+            <div
+              className="h-2 overflow-hidden rounded-full bg-slate-100"
+              role="progressbar"
+              aria-label={`${program.title} capacity`}
+              aria-valuemin={0}
+              aria-valuemax={capacity}
+              aria-valuenow={registered}
+              aria-valuetext={`${registered} of ${capacity} seats taken`}
+            >
+              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${percent}%` }} />
+            </div>
+          )}
         </div>
         <div className={`mt-5 grid gap-2 ${program.type === 'SUMMIT' ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {program.type === 'SUMMIT' && <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>}

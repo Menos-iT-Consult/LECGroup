@@ -181,8 +181,8 @@ ALTER TABLE form_definitions ADD CONSTRAINT form_definitions_form_key_check
 
 INSERT INTO form_definitions (form_key,fields) VALUES
 ('registration','[
-  {"id":"institution","label":"Institution or role","type":"dropdown","required":true,"options":["University of Ghana","KNUST","Pentecost University","Ada College of Education","Akatsi College of Education","Young Professional","Corporate / Organisation"]},
-  {"id":"level_or_role","label":"Level or role","type":"short_text","required":false,"options":[]}
+  {"id":"institution","label":"Institution or role","type":"dropdown","required":true,"options":["University of Ghana","KNUST","Pentecost University","Ada College of Education","Akatsi College of Education","Young Professional","Corporate / Organisation"],"system":true,"visible":true},
+  {"id":"level_or_role","label":"Level or role","type":"short_text","required":false,"options":[],"system":true,"visible":true}
 ]'),
 ('partner','[]'),
 ('masterclass','[]'),
@@ -419,3 +419,90 @@ ALTER TABLE platform_settings
   }'::jsonb;
 
 INSERT INTO platform_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+UPDATE form_definitions AS definition
+SET fields = (
+  SELECT COALESCE(jsonb_agg(
+    CASE
+      WHEN item.field->>'id' IN ('institution','level_or_role')
+        THEN item.field || '{"system":true}'::jsonb
+      ELSE item.field
+    END
+    ORDER BY item.ordinality
+  ), '[]'::jsonb)
+  FROM jsonb_array_elements(definition.fields) WITH ORDINALITY AS item(field, ordinality)
+)
+WHERE definition.form_key = 'registration';
+
+WITH partner_options AS (
+  SELECT COALESCE(
+    jsonb_agg(to_jsonb(BTRIM(partner_option.value))),
+    '["Corporate Summit Sponsorship","Masterclass Co-Hosting","University / Campus Host"]'::jsonb
+  ) AS options
+  FROM platform_settings
+  CROSS JOIN LATERAL jsonb_array_elements_text(
+    CASE
+      WHEN jsonb_typeof(page_settings->'partner_offerings') = 'array'
+        THEN page_settings->'partner_offerings'
+      ELSE '[]'::jsonb
+    END
+  ) AS partner_option(value)
+  WHERE BTRIM(partner_option.value) <> ''
+),
+defaults AS (
+  SELECT 'registration' AS form_key, jsonb_build_array(
+    jsonb_build_object(
+      'id','institution','label','Institution or role','type','dropdown','required',true,
+      'options',jsonb_build_array('University of Ghana','KNUST','Pentecost University','Ada College of Education','Akatsi College of Education','Young Professional','Corporate / Organisation'),
+      'system',true,'visible',true
+    ),
+    jsonb_build_object(
+      'id','level_or_role','label','Level or role','type','short_text','required',false,
+      'options','[]'::jsonb,'system',true,'visible',true
+    )
+  ) AS fields
+  UNION ALL
+  SELECT 'volunteer', jsonb_build_array(
+    jsonb_build_object(
+      'id','system_preferred_role','label','Preferred volunteer role','type','single_choice','required',true,
+      'options',jsonb_build_array('Guest welcome and check-in','Ushering and attendee support','Program and speaker support','Media and content','Event logistics'),
+      'allow_other',true,'system',true,'visible',true
+    ),
+    jsonb_build_object(
+      'id','system_availability','label','Availability','type','paragraph','required',true,
+      'options','[]'::jsonb,'system',true,'visible',true
+    ),
+    jsonb_build_object(
+      'id','system_experience','label','Relevant experience','type','paragraph','required',false,
+      'options','[]'::jsonb,'system',true,'visible',true
+    ),
+    jsonb_build_object(
+      'id','system_motivation','label','Why would you like to volunteer?','type','paragraph','required',true,
+      'options','[]'::jsonb,'system',true,'visible',true
+    )
+  )
+  UNION ALL
+  SELECT 'partner', jsonb_build_array(
+    jsonb_build_object(
+      'id','system_interest_type','label','Partnership interest','type','dropdown','required',true,
+      'options',partner_options.options,'system',true,'visible',true
+    ),
+    jsonb_build_object(
+      'id','system_message','label','Tell us how you would like to partner','type','paragraph','required',false,
+      'options','[]'::jsonb,'system',true,'visible',true
+    )
+  )
+  FROM partner_options
+)
+UPDATE form_definitions AS definition
+SET fields = COALESCE((
+  SELECT jsonb_agg(default_item.field ORDER BY default_item.ordinality)
+  FROM jsonb_array_elements(defaults.fields) WITH ORDINALITY AS default_item(field, ordinality)
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(definition.fields) AS existing_item(field)
+    WHERE existing_item.field->>'id' = default_item.field->>'id'
+  )
+), '[]'::jsonb) || definition.fields
+FROM defaults
+WHERE definition.form_key = defaults.form_key;

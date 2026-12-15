@@ -155,7 +155,10 @@ async function sendTrackedEmail(
       includeTicketQrCode: Boolean(ticketCode)
     });
     const result = await sendEmail(to, subject, emailBody, html, attachments);
-    if (!result.sent) status = 'SKIPPED';
+    if (!result.sent) {
+      status = 'SKIPPED';
+      errorMessage = 'No SMTP or Resend email provider is configured';
+    }
   } catch (error: unknown) {
     status = 'FAILED';
     errorMessage = error instanceof Error ? error.message : 'Email delivery failed';
@@ -250,12 +253,12 @@ async function sendVolunteerPaymentConfirmation(application: {
   );
 }
 
-async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE', name = 'Administrator'): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
+async function inviteAdmin(email: string, role: 'SUPER_ADMIN' | 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE', name = 'Administrator'): Promise<'SENT' | 'SKIPPED' | 'FAILED'> {
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   const { rows } = await pool.query<{ email: string }>(
     `UPDATE admin_roles
-     SET password_hash=NULL,invitation_token_hash=$1,invitation_expires_at=NOW()+INTERVAL '48 hours'
+     SET invitation_token_hash=$1,invitation_expires_at=NOW()+INTERVAL '48 hours'
      WHERE LOWER(email)=LOWER($2) AND role=$3 AND active=true
      RETURNING email`,
     [tokenHash,email,role]
@@ -263,10 +266,16 @@ async function inviteAdmin(email: string, role: 'PROGRAM_ADMIN' | 'USHER' | 'FIN
   if (!rows.length) throw new Error('Admin account not found');
   const baseUrl = (process.env.CLIENT_URL || 'https://www.lecgroup.org').replace(/\/$/, '');
   const setupUrl = `${baseUrl}/admin/?set-password=${encodeURIComponent(token)}`;
+  const roleLabel = {
+    SUPER_ADMIN: 'super administrator',
+    PROGRAM_ADMIN: 'program administrator',
+    USHER: 'usher',
+    FINANCE: 'finance'
+  }[role];
   return sendTrackedEmail(
     email,
-    `Create your LEC Group ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} password`,
-    `Hello ${name},\n\nYour ${role === 'USHER' ? 'usher' : role === 'PROGRAM_ADMIN' ? 'program admin' : 'finance'} account has been approved. Create your own password using this secure link:\n\n${setupUrl}\n\nThis link expires in 48 hours. If you did not expect this invitation, you can ignore this email.`
+    `Create your LEC Group ${roleLabel} password`,
+    `Hello ${name},\n\nYour ${roleLabel} account has been added. Create your own password using this secure link:\n\n${setupUrl}\n\nThis link expires in 48 hours. If you did not expect this invitation, you can ignore this email.`
   );
 }
 
@@ -275,7 +284,10 @@ const formQuestionSchema = z.object({
   label: z.string().trim().min(1).max(160),
   type: z.enum(['short_text','paragraph','email','number','date','single_choice','multiple_choice','dropdown','checkbox']),
   required: z.boolean(),
-  options: z.array(z.string().trim().min(1).max(120)).max(30)
+  options: z.array(z.string().trim().min(1).max(120)).max(30),
+  allow_other: z.boolean().optional().default(false),
+  system: z.boolean().optional().default(false),
+  visible: z.boolean().optional().default(true)
 });
 
 type FormKey = 'registration' | 'masterclass' | 'partner' | 'volunteer';
@@ -385,6 +397,10 @@ async function validateCustomAnswers(formKey: FormKey, answers: unknown): Promis
   if (unknownId) throw new FormAnswerError(`Unknown form question: ${unknownId}`);
 
   for (const field of fields) {
+    if (field.visible === false) {
+      delete parsedAnswers[field.id];
+      continue;
+    }
     const answer = parsedAnswers[field.id];
     const isEmpty = answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0) || (field.type === 'checkbox' && answer === false);
     if (field.required && isEmpty) throw new FormAnswerError(`${field.label} is required`);
@@ -393,12 +409,24 @@ async function validateCustomAnswers(formKey: FormKey, answers: unknown): Promis
     if (field.type === 'checkbox') {
       if (typeof answer !== 'boolean') throw new FormAnswerError(`${field.label} must be answered with true or false`);
     } else if (field.type === 'multiple_choice') {
-      if (!Array.isArray(answer) || answer.length > 30 || new Set(answer).size !== answer.length || answer.some(value => typeof value !== 'string' || !field.options.includes(value))) {
+      if (!Array.isArray(answer)
+        || answer.length > field.options.length + Number(field.allow_other)
+        || new Set(answer).size !== answer.length
+        || answer.some(value => typeof value !== 'string' || value.length > 5000)) {
+        throw new FormAnswerError(`Select valid answers for ${field.label}`);
+      }
+      const otherAnswers = answer.filter((value): value is string =>
+        typeof value === 'string' && !field.options.includes(value)
+      );
+      if (otherAnswers.length > 1 || otherAnswers.some(value => !value.trim()) || (otherAnswers.length > 0 && !field.allow_other)) {
         throw new FormAnswerError(`Select valid answers for ${field.label}`);
       }
     } else {
       if (typeof answer !== 'string') throw new FormAnswerError(`${field.label} must be text`);
-      if (['single_choice','dropdown'].includes(field.type) && !field.options.includes(answer)) {
+      if (field.type === 'single_choice' && !field.options.includes(answer) && !(field.allow_other && answer.trim())) {
+        throw new FormAnswerError(`Select a valid option for ${field.label}`);
+      }
+      if (field.type === 'dropdown' && !field.options.includes(answer)) {
         throw new FormAnswerError(`Select a valid option for ${field.label}`);
       }
       if (field.type === 'email' && !z.email().safeParse(answer).success) throw new FormAnswerError(`${field.label} must be a valid email address`);
@@ -434,6 +462,15 @@ function validateFormFields(fieldsValue: unknown): Array<z.infer<typeof formQues
   const fields = z.array(formQuestionSchema).max(30).parse(fieldsValue);
   const ids = fields.map(field => field.id);
   if (new Set(ids).size !== ids.length) throw new FormAnswerError('Question IDs must be unique');
+  if (fields.some(field => field.allow_other && !['single_choice','multiple_choice'].includes(field.type))) {
+    throw new FormAnswerError('The Other answer is only available for multiple-choice and checkbox questions');
+  }
+  if (fields.some(field => field.allow_other && field.options.includes(`__LECGROUP_OTHER_OPTION__:${field.id}`))) {
+    throw new FormAnswerError('An answer option uses a reserved value');
+  }
+  if (fields.some(field => field.system && field.required && !field.visible)) {
+    throw new FormAnswerError('Required built-in questions cannot be hidden');
+  }
   if (fields.some(field => {
     const normalizedOptions = field.options.map(option => option.trim().toLowerCase());
     return new Set(normalizedOptions).size !== normalizedOptions.length;
@@ -456,15 +493,33 @@ async function saveFormDefinitions(
     await client.query('BEGIN');
     const saved: Record<string, Array<z.infer<typeof formQuestionSchema>>> = {};
     for (const key of keys) {
+      const { rows: currentRows } = await client.query<{ fields: Array<z.infer<typeof formQuestionSchema>> }>(
+        'SELECT fields FROM form_definitions WHERE form_key=$1 FOR UPDATE',
+        [key]
+      );
+      const currentSystemFields = (currentRows[0]?.fields || []).filter(field => field.system);
+      let fieldsForForm = fields;
+      if (keys.length > 1) {
+        fieldsForForm = [...currentSystemFields, ...fields.filter(field => !field.system)];
+      } else {
+        const incomingSystemFields = new Map(fields.filter(field => field.system).map(field => [field.id, field]));
+        if (currentSystemFields.some(field => !incomingSystemFields.has(field.id))) {
+          throw new FormAnswerError('Built-in questions cannot be removed');
+        }
+        if (currentSystemFields.some(field => incomingSystemFields.get(field.id)?.type !== field.type)) {
+          throw new FormAnswerError('Built-in question types cannot be changed');
+        }
+      }
+      const validatedFields = validateFormFields(fieldsForForm);
       const { rows } = await client.query(
         `INSERT INTO form_definitions (form_key,fields,updated_at) VALUES ($1,$2::jsonb,NOW())
          ON CONFLICT (form_key) DO UPDATE SET fields=EXCLUDED.fields,updated_at=NOW() RETURNING fields`,
-        [key,JSON.stringify(fields)]
+        [key,JSON.stringify(validatedFields)]
       );
       saved[key] = rows[0].fields;
       await client.query(
         `INSERT INTO audit_logs (action,entity_type,details) VALUES ('form.updated','form',$1)`,
-        [JSON.stringify({ form_key: key, field_count: fields.length })]
+        [JSON.stringify({ form_key: key, field_count: validatedFields.length })]
       );
     }
     await client.query('COMMIT');
@@ -671,10 +726,10 @@ const volunteerApplicationSchema = z.object({
   full_name: z.string().trim().min(2).max(160),
   email: z.email().transform(value => value.trim().toLowerCase()),
   phone: z.string().trim().min(9).max(40),
-  preferred_role: z.string().trim().min(2).max(120),
-  availability: z.string().trim().min(2).max(1000),
+  preferred_role: z.string().trim().max(120).optional().default(''),
+  availability: z.string().trim().max(1000).optional().default(''),
   experience: z.string().trim().max(3000).optional().default(''),
-  motivation: z.string().trim().min(10).max(3000),
+  motivation: z.string().trim().max(3000).optional().default(''),
   payment_method: z.enum(['MOMO_API','MOMO_FALLBACK']).optional(),
   momo_transaction_id: z.string().trim().min(1).max(200).optional(),
   custom_answers: z.record(z.string(), z.unknown()).optional()
@@ -697,7 +752,18 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
     if (program.rows[0].type === 'MASTERCLASS') {
       return res.status(400).json({ error: 'Volunteer applications are not available for masterclasses' });
     }
-    const customAnswers = await validateCustomAnswers('volunteer', data.custom_answers);
+    const submittedAnswers = {
+      ...(data.custom_answers || {}),
+      system_preferred_role: data.custom_answers?.system_preferred_role ?? data.preferred_role,
+      system_availability: data.custom_answers?.system_availability ?? data.availability,
+      system_experience: data.custom_answers?.system_experience ?? data.experience,
+      system_motivation: data.custom_answers?.system_motivation ?? data.motivation
+    };
+    const customAnswers = await validateCustomAnswers('volunteer', submittedAnswers);
+    const preferredRole = String(customAnswers.system_preferred_role ?? '');
+    const availability = String(customAnswers.system_availability ?? '');
+    const experience = String(customAnswers.system_experience ?? '');
+    const motivation = String(customAnswers.system_motivation ?? '');
 
     const fee = program.rows[0].volunteer_fee_enabled ? Number(program.rows[0].volunteer_fee_ghs) : 0;
     if (program.rows[0].volunteer_fee_enabled && fee <= 0) {
@@ -731,7 +797,7 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
        ON CONFLICT (program_id,email) DO NOTHING
        RETURNING id`,
-      [data.program_id,data.full_name,data.email,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers)]
+      [data.program_id,data.full_name,data.email,payerPhone,preferredRole,availability,experience,motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers)]
     );
     let applicationId = inserted.rows[0]?.id;
     let isNewApplication = Boolean(applicationId);
@@ -771,7 +837,7 @@ app.post('/api/volunteer-applications', async (req, res, next) => {
            amount_due_ghs=$11,amount_paid_ghs=0,custom_answers=$12::jsonb
          WHERE id=$13 AND status<>'DECLINED' AND payment_status='FAILED'
          RETURNING id`,
-        [data.full_name,payerPhone,data.preferred_role,data.availability,data.experience,data.motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers),existing.id]
+        [data.full_name,payerPhone,preferredRole,availability,experience,motivation,paymentMethod,paymentStatus,transactionId,fee > 0 ? payerPhone : null,fee,JSON.stringify(customAnswers),existing.id]
       );
       if (!retriedRows.length) return res.status(409).json({ error: 'This application payment has changed. Please refresh and try again.' });
       applicationId = retriedRows[0].id;
@@ -1071,14 +1137,22 @@ app.post('/api/partners', async (req, res, next) => {
   try {
     const schema = z.object({
       organization_name: z.string().min(2), contact_person: z.string().min(2),
-      email: z.email(), phone: z.string().min(9), interest_type: z.string(),
-      message: z.string().optional(),
+      email: z.email(), phone: z.string().min(9),
+      interest_type: z.string().max(120).optional().default(''),
+      message: z.string().max(5000).optional().default(''),
       custom_answers: z.record(z.string(), z.unknown()).optional()
     });
     const data = schema.parse(req.body);
-    const customAnswers = await validateCustomAnswers('partner', data.custom_answers);
-    await pool.query(`INSERT INTO partner_inquiries (organization_name,contact_person,email,phone,interest_type,message,custom_answers) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`, [data.organization_name,data.contact_person,data.email,data.phone,data.interest_type,data.message || null,JSON.stringify(customAnswers)]);
-    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('partner.inquiry_submitted','partner_inquiry',$1)`, [JSON.stringify({ email: data.email, interest_type: data.interest_type })]);
+    const submittedAnswers = {
+      ...(data.custom_answers || {}),
+      system_interest_type: data.custom_answers?.system_interest_type ?? data.interest_type,
+      system_message: data.custom_answers?.system_message ?? data.message
+    };
+    const customAnswers = await validateCustomAnswers('partner', submittedAnswers);
+    const interestType = String(customAnswers.system_interest_type ?? '').trim() || null;
+    const message = String(customAnswers.system_message ?? '').trim() || null;
+    await pool.query(`INSERT INTO partner_inquiries (organization_name,contact_person,email,phone,interest_type,message,custom_answers) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`, [data.organization_name,data.contact_person,data.email,data.phone,interestType,message,JSON.stringify(customAnswers)]);
+    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('partner.inquiry_submitted','partner_inquiry',$1)`, [JSON.stringify({ email: data.email, interest_type: interestType })]);
     res.status(201).json({ ok: true });
   } catch (error) { next(error); }
 });
@@ -1191,7 +1265,7 @@ app.post('/api/admin/set-password', async (req, res, next) => {
     const tokenHash = crypto.createHash('sha256').update(data.token).digest('hex');
     const { rows } = await pool.query<{ email: string }>(
       `SELECT email FROM admin_roles
-       WHERE role!='SUPER_ADMIN' AND active=true AND invitation_token_hash=$1
+       WHERE active=true AND invitation_token_hash=$1
          AND invitation_expires_at > NOW()`,
       [tokenHash]
     );
@@ -1230,7 +1304,7 @@ app.put('/api/admin/password', requireAdmin, async (req, res, next) => {
       return res.status(400).json({ error: 'Current password is incorrect' });
     }
     const nextHash = await bcrypt.hash(data.new_password, 12);
-    if (role?.role !== 'SUPER_ADMIN') {
+    if (role?.role !== 'SUPER_ADMIN' || role.password_hash) {
       await pool.query('UPDATE admin_roles SET password_hash=$1 WHERE LOWER(email)=LOWER($2)', [nextHash,email]);
     } else {
       await pool.query('UPDATE platform_settings SET admin_password_hash=$1 WHERE id=1', [nextHash]);
@@ -2047,10 +2121,7 @@ app.post('/api/admin/roles', requireAdmin, requireRoles('SUPER_ADMIN'), async (r
       role: z.enum(['SUPER_ADMIN','PROGRAM_ADMIN','USHER','FINANCE'])
     }).parse(req.body);
     const { rows } = await pool.query(`INSERT INTO admin_roles (email,role) VALUES ($1,$2) ON CONFLICT (email) DO UPDATE SET role=EXCLUDED.role,active=true RETURNING *`, [data.email,data.role]);
-    let emailStatus: 'SENT' | 'SKIPPED' | 'FAILED' | null = null;
-    if (data.role !== 'SUPER_ADMIN') {
-      emailStatus = await inviteAdmin(data.email, data.role);
-    }
+    const emailStatus = await inviteAdmin(data.email, data.role);
     res.status(201).json({ ...rows[0], email_status: emailStatus });
   } catch (error) { next(error); }
 });

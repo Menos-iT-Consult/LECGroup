@@ -16,6 +16,7 @@ const questionTypes: Array<{ value: FormQuestionType; label: string }> = [
 ];
 
 const choiceQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice', 'dropdown'];
+const otherQuestionTypes: FormQuestionType[] = ['single_choice', 'multiple_choice'];
 
 type AdminFormKey = 'registration' | 'masterclass' | 'partner' | 'volunteer';
 
@@ -84,6 +85,8 @@ export function FormBuilderAdmin() {
   const save = async () => {
     const normalizedFields = fields.map(field => ({
       ...field,
+      allow_other: otherQuestionTypes.includes(field.type) && field.allow_other === true,
+      visible: field.visible !== false,
       options: choiceQuestionTypes.includes(field.type)
         ? field.options.map(option => option.trim()).filter(Boolean)
         : []
@@ -116,7 +119,10 @@ export function FormBuilderAdmin() {
       }
       const saved = await api<Record<string, FormQuestion[]>>('/api/admin/forms', {
         method: 'PUT',
-        body: JSON.stringify({ form_keys: formKeys, fields: normalizedFields })
+        body: JSON.stringify({
+          form_keys: formKeys,
+          fields: targetMode === 'multiple' ? normalizedFields.filter(field => !field.system) : normalizedFields
+        })
       });
       setFields(saved[formKeys[0]]);
       const names: Record<AdminFormKey, string> = {
@@ -149,8 +155,9 @@ export function FormBuilderAdmin() {
         <div>
           <h2 className="text-xl font-black">Form Builder</h2>
           <p className="mt-1 text-sm text-slate-500">Choose what to ask and which answer format to use.</p>
+          <p className="mt-1 text-xs text-slate-500">Built-in form questions can be edited here; essential contact and payment fields remain fixed.</p>
           {formKey === 'masterclass' && <p className="mt-2 text-xs text-slate-500">Masterclass application questions are separate from summit registration questions.</p>}
-          {formKey === 'volunteer' && <p className="mt-2 text-xs text-slate-500">Volunteer contact and application fields stay in place; these questions are added to the volunteer form.</p>}
+          {formKey === 'volunteer' && <p className="mt-2 text-xs text-slate-500">Volunteer contact and payment details stay fixed; existing application questions can be edited below.</p>}
         </div>
         <div className="grid gap-3 sm:min-w-72">
           <label className="grid gap-1 text-sm font-bold">Apply to
@@ -196,7 +203,7 @@ export function FormBuilderAdmin() {
       </div>
       {targetMode === 'multiple' && (
         <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
-          Saving will replace the questions in every selected form with the fields shown below.
+          Saving replaces custom questions in the selected forms. Built-in questions stay specific to each form and can be edited in single-form mode.
         </div>
       )}
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
@@ -224,9 +231,9 @@ export function FormBuilderAdmin() {
                 <button
                   type="button"
                   className="admin-question-drag"
-                  draggable
+                  draggable={!field.system}
                   aria-label={`Drag to reorder question ${index + 1}`}
-                  title="Drag to reorder"
+                  title={field.system ? 'Built-in question' : 'Drag to reorder'}
                   onDragStart={event => {
                     setDraggedFieldId(field.id);
                     event.dataTransfer.effectAllowed = 'move';
@@ -242,25 +249,33 @@ export function FormBuilderAdmin() {
                 <span className="mt-3 text-sm font-bold text-slate-400">{index + 1}.</span>
                 <div className="admin-question-fields grid min-w-0 flex-1 gap-3 md:grid-cols-2">
                   <input className="input" value={field.label} maxLength={160} aria-label="Question label" onChange={event => updateField(field.id, { label: event.target.value })} />
-                  <select className="input" value={field.type} aria-label="Answer type" onChange={event => {
+                  <select className="input" value={field.type} aria-label="Answer type" disabled={field.system} onChange={event => {
                     const type = event.target.value as FormQuestionType;
                     setFields(current => current.map(item => {
                       if (item.id !== field.id) return item;
                       const options = choiceQuestionTypes.includes(type)
                         ? (choiceQuestionTypes.includes(item.type) && item.options.length ? item.options : ['', ''])
                         : [];
-                      return { ...item, type, options };
+                      return {
+                        ...item,
+                        type,
+                        options,
+                        allow_other: otherQuestionTypes.includes(type)
+                          && otherQuestionTypes.includes(item.type)
+                          && item.allow_other === true
+                      };
                     }));
                   }}>
                     {questionTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
                   </select>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <button type="button" className="admin-question-move" disabled={index === 0} onClick={() => moveField(field.id, -1)} aria-label={`Move question ${index + 1} up`}>Move up</button>
-                  <button type="button" className="admin-question-move" disabled={index === fields.length - 1} onClick={() => moveField(field.id, 1)} aria-label={`Move question ${index + 1} down`}>Move down</button>
-                  <button type="button" className="btn btn-outline py-2 text-red-700" aria-label={`Remove question ${index + 1}`} onClick={() => setFields(current => current.filter(item => item.id !== field.id))}><X size={16}/></button>
+                  <button type="button" className="admin-question-move" disabled={field.system || index === 0} onClick={() => moveField(field.id, -1)} aria-label={`Move question ${index + 1} up`}>Move up</button>
+                  <button type="button" className="admin-question-move" disabled={field.system || index === fields.length - 1} onClick={() => moveField(field.id, 1)} aria-label={`Move question ${index + 1} down`}>Move down</button>
+                  <button type="button" className="btn btn-outline py-2 text-red-700" disabled={field.system} title={field.system ? 'Built-in questions cannot be removed' : undefined} aria-label={`Remove question ${index + 1}`} onClick={() => setFields(current => current.filter(item => item.id !== field.id))}><X size={16}/></button>
                 </div>
               </div>
+              {field.system && <p className="pl-7 text-xs text-slate-500">Built-in question: its label, required status, and options are editable; its type and data mapping are fixed.</p>}
               {choiceQuestionTypes.includes(field.type) && (
                 <div className="grid gap-2 pl-7">
                   <p className="text-sm font-bold">Answer options</p>
@@ -310,7 +325,39 @@ export function FormBuilderAdmin() {
                   </button>
                 </div>
               )}
-              <label className="flex items-center gap-2 pl-7 text-sm font-bold"><input type="checkbox" checked={field.required} onChange={event => updateField(field.id, { required: event.target.checked })} />Required</label>
+              {otherQuestionTypes.includes(field.type) && (
+                <label className="flex items-center gap-2 pl-7 text-sm font-bold">
+                  <input
+                    type="checkbox"
+                    checked={field.allow_other === true}
+                    onChange={event => updateField(field.id, { allow_other: event.target.checked })}
+                  />
+                  Include an “Other” option with a text field
+                </label>
+              )}
+              <div className="flex flex-wrap gap-x-5 gap-y-2 pl-7">
+                <label className="flex items-center gap-2 text-sm font-bold">
+                  <input
+                    type="checkbox"
+                    checked={field.required}
+                    onChange={event => updateField(field.id, {
+                      required: event.target.checked,
+                      ...(event.target.checked ? { visible: true } : {})
+                    })}
+                  />
+                  Required
+                </label>
+                {field.system && !field.required && (
+                  <label className="flex items-center gap-2 text-sm font-bold">
+                    <input
+                      type="checkbox"
+                      checked={field.visible !== false}
+                      onChange={event => updateField(field.id, { visible: event.target.checked })}
+                    />
+                    Show this question
+                  </label>
+                )}
+              </div>
             </article>
           ))}
           <div className="flex flex-wrap gap-3">

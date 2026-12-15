@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import type { FormQuestion } from '../types';
 
+const otherOptionValue = (fieldId: string) => `__LECGROUP_OTHER_OPTION__:${fieldId}`;
+const otherAnswerName = (fieldId: string) => `custom_other_${fieldId}`;
+
 export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
   const [multipleChoiceAnswers, setMultipleChoiceAnswers] = useState<Record<string, string[]>>({});
+  const [otherSelections, setOtherSelections] = useState<Record<string, boolean>>({});
+  const [otherAnswers, setOtherAnswers] = useState<Record<string, string>>({});
 
   const updateMultipleChoice = (fieldId: string, option: string, checked: boolean, checkbox: HTMLInputElement) => {
     checkbox.closest('.grid')?.querySelector<HTMLInputElement>('input[data-multiple-choice-required]')
@@ -18,7 +23,7 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
     });
   };
 
-  return <>{fields.map(field => {
+  return <>{fields.filter(field => field.visible !== false).map(field => {
     const name = `custom_${field.id}`;
     const required = field.required && field.type !== 'multiple_choice';
     const inputClass = 'input';
@@ -28,9 +33,54 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
         control = <textarea className={inputClass} name={name} rows={3} required={required} />;
         break;
       case 'single_choice':
-        control = <div className="grid gap-2">{field.options.map(option => <label key={option} className="form-choice-control flex items-center gap-2 text-sm"><input type="radio" name={name} value={option} required={required} />{option}</label>)}</div>;
+        control = (
+          <div className="grid gap-2">
+            {field.options.map(option => (
+              <label key={option} className="form-choice-control flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={name}
+                  value={option}
+                  required={required}
+                  onChange={() => setOtherSelections(current => ({ ...current, [field.id]: false }))}
+                />
+                {option}
+              </label>
+            ))}
+            {field.allow_other && (
+              <>
+                <label className="form-choice-control flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name={name}
+                    value={otherOptionValue(field.id)}
+                    required={required}
+                    checked={otherSelections[field.id] === true}
+                    onChange={() => setOtherSelections(current => ({ ...current, [field.id]: true }))}
+                  />
+                  Other
+                </label>
+                {otherSelections[field.id] && (
+                  <input
+                    className={inputClass}
+                    name={otherAnswerName(field.id)}
+                    aria-label={`${field.label}: other option`}
+                    placeholder="Enter your answer"
+                    maxLength={5000}
+                    required
+                    value={otherAnswers[field.id] || ''}
+                    onChange={event => setOtherAnswers(current => ({ ...current, [field.id]: event.target.value }))}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        );
         break;
       case 'multiple_choice':
+        {
+          const otherOption = otherOptionValue(field.id);
+          const otherSelected = (multipleChoiceAnswers[field.id] || []).includes(otherOption);
         control = (
           <div className="grid gap-2">
             {field.options.map(option => (
@@ -45,6 +95,32 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
                 {option}
               </label>
             ))}
+            {field.allow_other && (
+              <>
+                <label className="form-choice-control flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name={name}
+                    value={otherOption}
+                    checked={otherSelected}
+                    onChange={event => updateMultipleChoice(field.id, otherOption, event.target.checked, event.target)}
+                  />
+                  Other
+                </label>
+                {otherSelected && (
+                  <input
+                    className={inputClass}
+                    name={otherAnswerName(field.id)}
+                    aria-label={`${field.label}: other option`}
+                    placeholder="Enter your answer"
+                    maxLength={5000}
+                    required
+                    value={otherAnswers[field.id] || ''}
+                    onChange={event => setOtherAnswers(current => ({ ...current, [field.id]: event.target.value }))}
+                  />
+                )}
+              </>
+            )}
             <input
               className="sr-only"
               type="text"
@@ -58,6 +134,7 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
             />
           </div>
         );
+        }
         break;
       case 'dropdown':
         control = <select className={inputClass} name={name} required={required}><option value="">Select an option</option>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>;
@@ -73,10 +150,19 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
 }
 
 export function collectCustomAnswers(form: FormData, fields: FormQuestion[]): Record<string, unknown> {
-  return Object.fromEntries(fields.map(field => {
+  return Object.fromEntries(fields.filter(field => field.visible !== false).map(field => {
     const name = `custom_${field.id}`;
     if (field.type === 'checkbox') return [field.id, form.has(name)];
-    if (field.type === 'multiple_choice') return [field.id, form.getAll(name).map(String)];
-    return [field.id, String(form.get(name) ?? '')];
+    if (field.type === 'multiple_choice') {
+      const selected = form.getAll(name).map(String);
+      const otherValue = otherOptionValue(field.id);
+      return [field.id, field.allow_other && selected.includes(otherValue)
+        ? [...selected.filter(value => value !== otherValue), String(form.get(otherAnswerName(field.id)) ?? '').trim()]
+        : selected];
+    }
+    const selected = String(form.get(name) ?? '');
+    return [field.id, field.type === 'single_choice' && field.allow_other && selected === otherOptionValue(field.id)
+      ? String(form.get(otherAnswerName(field.id)) ?? '').trim()
+      : selected];
   }));
 }

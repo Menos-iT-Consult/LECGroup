@@ -49,7 +49,6 @@ export interface PageSettings {
   partner_description?: string;
   partner_heading?: string;
   partner_intro?: string;
-  partner_offerings?: string[];
   home_cta_heading?: string;
   home_cta_description?: string;
   home_cta_button_text?: string;
@@ -125,6 +124,9 @@ export interface FormQuestion {
   type: FormQuestionType;
   required: boolean;
   options: string[];
+  allow_other?: boolean;
+  system?: boolean;
+  visible?: boolean;
 }
 
 export interface CustomForms {
