@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import { directionsUrl, Footer, googleCalendarUrl, Header, PublicPageContentBlocks, RegistrationModal } from './App';
-import { VolunteerModal } from './components/VolunteerModal';
 import type { ContentSpeaker, PageSettings, PaymentSettings, Program, ProgramAgendaItem, PublicPageContent, Registration } from './types';
 import { programTypeLabel } from './public/program-utils';
 import './styles.css';
@@ -136,7 +135,6 @@ function ProgramDetail() {
   const [selected, setSelected] = useState<Program | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [waitingSent, setWaitingSent] = useState(false);
-  const [volunteerOpen, setVolunteerOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -266,13 +264,12 @@ function ProgramDetail() {
               </>
             )}
             {program.type !== 'MASTERCLASS' && (
-              <button
-                type="button"
-                onClick={() => setVolunteerOpen(true)}
+              <a
+                href={`/${encodeURIComponent(program.slug)}/volunteer`}
                 className="btn btn-outline mt-3 w-full"
               >
                 Volunteer for this program
-              </button>
+              </a>
             )}
           </aside>
         </div>
@@ -280,7 +277,6 @@ function ProgramDetail() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="program_detail" agenda={agenda} speakers={program.speakers || []} />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerOpen && program.type !== 'MASTERCLASS' && <VolunteerModal program={program} settings={settings} onClose={() => setVolunteerOpen(false)} />}
     </div>
   );
 }

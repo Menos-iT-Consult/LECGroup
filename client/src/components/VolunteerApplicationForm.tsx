@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import type { FormQuestion, PaymentMethod, PaymentSettings, PaymentStatus, Program } from '../types';
 import { collectCustomAnswers, CustomQuestionFields } from '../public/CustomQuestionFields';
 import { MomoCopyButton } from './MomoCopyButton';
+import { Footer, Header } from './SiteChrome';
 
 interface VolunteerApplicationPayment {
   id: string;
@@ -12,7 +12,13 @@ interface VolunteerApplicationPayment {
   amount_due_ghs: number | string;
 }
 
-export function VolunteerModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
+export function VolunteerApplicationForm({
+  program,
+  settings
+}: {
+  program: Program;
+  settings: PaymentSettings;
+}) {
   const momoNumber = settings.fallback_number?.trim() || '';
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -104,37 +110,35 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-3" role="presentation" onClick={onClose}>
-      <section
-        className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="volunteer-modal-title"
-        onClick={event => event.stopPropagation()}
-      >
-        <header className="flex items-start justify-between gap-4 border-b px-5 py-4">
-          <div>
-            <p className="text-xs font-black text-amber-600">VOLUNTEER FOR</p>
-            <h2 id="volunteer-modal-title" className="text-xl font-black text-emerald-950">{program.title}</h2>
+    <div>
+      <Header />
+      <main>
+        <section className="hero-section programs-hero text-white">
+          <div className="relative z-10 mx-auto max-w-7xl px-5 py-12 md:py-16">
+            <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn border border-white/35 text-white">Back to program</a>
+            <p className="hero-kicker mt-8">Volunteer application</p>
+            <h1 className="hero-title mt-4">{program.title}</h1>
+            <p className="mt-4 max-w-2xl text-white/75">Apply to volunteer for this program. Our team will review your application and contact you with an update.</p>
           </div>
-          <button type="button" className="btn btn-outline px-3 py-2" aria-label="Close volunteer form" onClick={onClose}><X size={18} /></button>
-        </header>
-        {sent ? (
-          <div className="p-6" role="status">
-            <div className="rounded-xl bg-emerald-50 p-5 text-emerald-900">
-              <b>{paymentStatus === 'PENDING_VERIFY' ? 'Payment submitted for verification.' : 'Application received.'}</b>
-              <p className="mt-2 text-sm">
-                {paymentStatus === 'PENDING_VERIFY'
-                  ? 'Your application will enter review after the transfer is verified.'
-                  : feeRequired
-                    ? 'Your payment is confirmed. Our team will review your application and email you with an update.'
-                    : 'Our team will review your application and email you with an update.'}
-              </p>
-            </div>
-            <button type="button" className="btn btn-primary mt-5 w-full" onClick={onClose}>Done</button>
-          </div>
-        ) : (
-          <form onSubmit={submit} className="grid gap-3 p-5" aria-label="Volunteer application" aria-busy={formQuestionsLoading}>
+        </section>
+        <section className="mx-auto max-w-3xl px-5 py-12">
+          <div className="card overflow-hidden">
+            {sent ? (
+              <div className="p-6" role="status">
+                <div className="rounded-xl bg-emerald-50 p-5 text-emerald-900">
+                  <b>{paymentStatus === 'PENDING_VERIFY' ? 'Payment submitted for verification.' : 'Application received.'}</b>
+                  <p className="mt-2 text-sm">
+                    {paymentStatus === 'PENDING_VERIFY'
+                      ? 'Your application will enter review after the transfer is verified.'
+                      : feeRequired
+                        ? 'Your payment is confirmed. Our team will review your application and email you with an update.'
+                        : 'Our team will review your application and email you with an update.'}
+                  </p>
+                </div>
+                <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-primary mt-5 w-full">Back to program</a>
+              </div>
+            ) : (
+              <form onSubmit={submit} className="grid gap-3 p-5" aria-label="Volunteer application" aria-busy={formQuestionsLoading}>
             {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
             {formQuestionsError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">Volunteer form questions could not be loaded: {formQuestionsError}</p>}
             {feeRequired && (
@@ -196,9 +200,12 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
               : <CustomQuestionFields fields={formQuestions} />}
             <button className="btn btn-primary w-full" disabled={busy || checkingPayment || formQuestionsLoading || Boolean(formQuestionsError) || paymentStatus === 'PENDING_API' || (feeRequired && paymentMethods.length === 0)}>{busy ? 'Submitting...' : feeRequired ? `Pay GHS ${fee.toFixed(2)} and apply` : 'Submit volunteer application'}</button>
             <p className="text-xs leading-5 text-slate-500">Applications are reviewed by the program team. You will receive an email with their decision.</p>
-          </form>
-        )}
-      </section>
+              </form>
+            )}
+          </div>
+        </section>
+      </main>
+      <Footer />
     </div>
   );
 }

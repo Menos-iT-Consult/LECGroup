@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { Footer, Header } from '../components/SiteChrome';
-import { VolunteerModal } from '../components/VolunteerModal';
 import type { PageSettings, PaymentSettings, Program, PublicPageContent } from '../types';
 import { ProgramCard } from './ProgramCard';
 import { PublicPageContentBlocks } from './PublicPageContentBlocks';
@@ -12,7 +11,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
   const [programs, setPrograms] = useState<Program[]>([]);
   const [settings, setSettings] = useState<PaymentSettings>({});
   const [selected, setSelected] = useState<Program | null>(null);
-  const [volunteerProgram, setVolunteerProgram] = useState<Program | null>(null);
   const [search, setSearch] = useState<string>('');
   const [filter, setFilter] = useState<'ALL' | 'SUMMIT' | 'OTHER'>('ALL');
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
@@ -71,9 +69,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
                 program={program}
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
                 onRegister={setSelected}
-                onVolunteer={program => {
-                  if (program.type !== 'MASTERCLASS') setVolunteerProgram(program);
-                }}
               />
             ))}
           </div>
@@ -82,7 +77,6 @@ export function ProgramsPage({ masterclasses = false }: { masterclasses?: boolea
       {!masterclasses && <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="programs" />}
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && volunteerProgram.type !== 'MASTERCLASS' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

@@ -5,13 +5,11 @@ import { directionsUrl, googleCalendarUrl, programTypeLabel } from './program-ut
 export function ProgramCard({
   program,
   fallbackBanner,
-  onRegister,
-  onVolunteer
+  onRegister
 }: {
   program: Program;
   fallbackBanner: string;
   onRegister: (program: Program) => void;
-  onVolunteer: (program: Program) => void;
 }) {
   const capacity = Number(program.capacity);
   const remainingValue = Number(program.remaining_seats);
@@ -73,7 +71,7 @@ export function ProgramCard({
           )}
         </div>
         <div className={`mt-5 grid gap-2 ${program.type !== 'MASTERCLASS' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {program.type !== 'MASTERCLASS' && <button type="button" onClick={() => onVolunteer(program)} className="btn btn-outline px-3">Volunteer</button>}
+          {program.type !== 'MASTERCLASS' && <a href={`/${encodeURIComponent(program.slug)}/volunteer`} className="btn btn-outline px-3">Volunteer</a>}
           <button onClick={() => onRegister(program)} className="btn btn-primary px-3">{program.type === 'MASTERCLASS' ? 'Apply' : 'Register'} <ArrowRight size={17}/></button>
         </div>
         {(googleCalendarUrl(program) || directionsUrl(program)) && <div className="mt-3 flex flex-wrap gap-4 text-xs font-bold text-emerald-800">

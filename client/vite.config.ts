@@ -1,10 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import type { Plugin } from 'vite';
 import { resolve } from 'node:path';
 
+function volunteerRoute(): Plugin {
+  return {
+    name: 'volunteer-route',
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (!request.url) {
+          next();
+          return;
+        }
+        const [pathname, query] = request.url.split('?', 2);
+        if (/^\/[^/]+\/volunteer\/?$/.test(pathname)) {
+          request.url = `/volunteer/index.html${query ? `?${query}` : ''}`;
+        }
+        next();
+      });
+    }
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), volunteerRoute()],
   server: {
     port: 5173,
     proxy: { '/api': 'http://localhost:5000' }
@@ -23,7 +43,8 @@ export default defineConfig({
         program: resolve(__dirname, 'program/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
-        cookies: resolve(__dirname, 'cookies/index.html')
+        cookies: resolve(__dirname, 'cookies/index.html'),
+        volunteer: resolve(__dirname, 'volunteer/index.html')
       }
     }
   }

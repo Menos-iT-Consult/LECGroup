@@ -37,6 +37,7 @@ The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API 
 - `/masterclasses/` — Independent masterclass listing and registration
 - `/partner/` — Sponsorship and partnership registration
 - `/program/?slug=...` — Independent program detail, agenda and waiting list
+- `/{program-slug}/volunteer` — Dedicated volunteer application page for eligible programs
 - `/privacy/` — Privacy policy
 - `/terms/` — Terms of use
 - `/cookies/` — Cookie preferences

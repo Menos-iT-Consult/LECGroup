@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { Footer, Header } from '../components/SiteChrome';
-import { VolunteerModal } from '../components/VolunteerModal';
 import type { PageSettings, PaymentSettings, Program, ProgramType, PublicPageContent } from '../types';
 import { PublicPageContentBlocks } from './PublicPageContentBlocks';
 import { RegistrationModal } from './RegistrationModal';
@@ -14,7 +13,6 @@ export function PublicPortal() {
   const [filter, setFilter] = useState<'ALL' | ProgramType>('ALL');
   const [search, setSearch] = useState<string>('');
   const [selected, setSelected] = useState<Program | null>(null);
-  const [volunteerProgram, setVolunteerProgram] = useState<Program | null>(null);
   const [pageSettings, setPageSettings] = useState<PageSettings>({});
   const [content, setContent] = useState<PublicPageContent>({});
   const [programsLoading, setProgramsLoading] = useState(true);
@@ -92,9 +90,6 @@ export function PublicPortal() {
                 program={program}
                 fallbackBanner={program.type === 'SUMMIT' ? '/images/summit-2026.png' : '/images/campus-impact.png'}
                 onRegister={setSelected}
-                onVolunteer={program => {
-                  if (program.type !== 'MASTERCLASS') setVolunteerProgram(program);
-                }}
               />
             )) : (
             <div className="card col-span-full p-6 text-sm text-slate-600">
@@ -106,7 +101,6 @@ export function PublicPortal() {
       <PublicPageContentBlocks content={content} settings={pageSettings} pageKey="home" />
       <Footer />
       {selected && <RegistrationModal program={selected} settings={settings} onClose={() => setSelected(null)} />}
-      {volunteerProgram && volunteerProgram.type !== 'MASTERCLASS' && <VolunteerModal program={volunteerProgram} settings={settings} onClose={() => setVolunteerProgram(null)} />}
     </div>
   );
 }

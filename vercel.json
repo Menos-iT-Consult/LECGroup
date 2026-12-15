@@ -59,6 +59,20 @@
       }
     },
     {
+      "source": "/:programSlug/volunteer",
+      "destination": {
+        "service": "client",
+        "path": "/volunteer/"
+      }
+    },
+    {
+      "source": "/:programSlug/volunteer/",
+      "destination": {
+        "service": "client",
+        "path": "/volunteer/"
+      }
+    },
+    {
       "source": "/programs",
       "destination": {
         "service": "client"
