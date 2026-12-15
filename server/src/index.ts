@@ -16,6 +16,7 @@ import { sendSMS } from './services/sms.js';
 import { getUploadUrl } from './services/r2.js';
 import { getEmailDeliveryStatus, sendEmail } from './services/email.js';
 import { renderEmailTemplate } from './services/email-template.js';
+import { createTicketCode } from './services/ticket-code.js';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type {
   AdminPasswordRecord, PaymentSettingsRecord, ProgramRecord,
@@ -51,7 +52,13 @@ const xmlEscape = (value: string): string => {
   return value.replace(/[&"'<>]/g, character => entities[character]);
 };
 
-const ticketCode = (): string => `SAS-2027-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+const isTicketCodeCollision = (error: unknown): boolean =>
+  typeof error === 'object'
+  && error !== null
+  && 'code' in error
+  && error.code === '23505'
+  && 'constraint' in error
+  && error.constraint === 'registrations_ticket_code_key';
 const slugifyProgramName = (name: string): string =>
   name.normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -158,6 +165,67 @@ async function sendTrackedEmail(
     [to,subject,html || body,status,errorMessage]
   );
   return status;
+}
+
+type BroadcastRecipient = {
+  id: string;
+  program_id: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  ticket_code: string;
+  program: string;
+  date_display: string | null;
+  venue: string | null;
+  city: string | null;
+};
+
+type DeliveryStatus = 'SENT' | 'SKIPPED' | 'FAILED';
+
+async function loadBroadcastRecipients(
+  programId: string | null,
+  channel: 'sms' | 'email'
+): Promise<BroadcastRecipient[]> {
+  const fields = `r.id,r.program_id,r.full_name,r.phone,BTRIM(r.email) AS email,r.ticket_code,p.title AS program,p.date_display,p.venue,p.city`;
+  const eligibility = `r.communications_opt_in=true AND r.payment_status IN ('FREE','PAID')`;
+  if (programId) {
+    const { rows } = await pool.query<BroadcastRecipient>(`
+      SELECT ${fields}
+      FROM registrations r JOIN programs p ON p.id=r.program_id
+      WHERE r.program_id=$1 AND ${eligibility}
+      ORDER BY r.created_at DESC,r.id DESC`, [programId]);
+    return rows;
+  }
+
+  const phoneDigits = `REGEXP_REPLACE(r.phone,'[^0-9]','','g')`;
+  const normalizedPhone = `(CASE WHEN ${phoneDigits} LIKE '233%' THEN '0' || SUBSTRING(${phoneDigits} FROM 4) WHEN ${phoneDigits} LIKE '0%' THEN ${phoneDigits} ELSE '0' || ${phoneDigits} END)`;
+  const destination = channel === 'sms' ? normalizedPhone : 'LOWER(BTRIM(r.email))';
+  const { rows } = await pool.query<BroadcastRecipient>(`
+    SELECT DISTINCT ON (${destination}) ${fields}
+    FROM registrations r JOIN programs p ON p.id=r.program_id
+    WHERE ${eligibility}
+    ORDER BY ${destination},r.created_at DESC,r.id DESC`);
+  return rows;
+}
+
+function summarizeDeliveries(statuses: DeliveryStatus[]) {
+  return {
+    recipients: statuses.length,
+    sent: statuses.filter(status => status === 'SENT').length,
+    skipped: statuses.filter(status => status === 'SKIPPED').length,
+    failed: statuses.filter(status => status === 'FAILED').length
+  };
+}
+
+function broadcastVariables(recipient: BroadcastRecipient): MessageVariables {
+  return {
+    name: recipient.full_name,
+    ticket_code: recipient.ticket_code,
+    program: recipient.program,
+    date: recipient.date_display || '',
+    venue: recipient.venue || '',
+    city: recipient.city || ''
+  };
 }
 
 async function sendVolunteerPaymentConfirmation(application: {
@@ -466,7 +534,7 @@ app.get('/sitemap.xml', async (_, res, next) => {
 app.get('/api/share/program/:slug', async (req, res, next) => {
   try {
     const { rows } = await pool.query<ProgramRecord>(
-      'SELECT * FROM programs WHERE slug=$1 LIMIT 1',
+      `SELECT * FROM programs WHERE slug=$1 AND status <> 'DRAFT' LIMIT 1`,
       [req.params.slug]
     );
     if (!rows.length) return res.status(404).type('text').send('Program not found');
@@ -526,7 +594,7 @@ app.get('/api/programs/:slug', async (req, res, next) => {
     const { rows } = await pool.query<ProgramRecord & { remaining_seats: string }>(`
       SELECT p.*, GREATEST(p.capacity - COUNT(r.id) FILTER (WHERE r.payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')), 0) AS remaining_seats
       FROM programs p LEFT JOIN registrations r ON r.program_id=p.id
-      WHERE p.slug=$1 GROUP BY p.id`, [req.params.slug]);
+      WHERE p.slug=$1 AND p.status <> 'DRAFT' GROUP BY p.id`, [req.params.slug]);
     if (!rows.length) return res.status(404).json({ error: 'Program not found' });
     const speakers = await pool.query(`SELECT s.*, ps.topic FROM speakers s JOIN program_speakers ps ON ps.speaker_id=s.id WHERE ps.program_id=$1 AND s.published=true ORDER BY s.sort_order,s.name`, [rows[0].id]);
     res.json({ ...rows[0], speakers: speakers.rows });
@@ -588,7 +656,7 @@ app.get('/api/metadata', async (_, res, next) => {
 
 app.get('/api/programs/:slug/agenda', async (req, res, next) => {
   try {
-    const program = await pool.query(`SELECT id FROM programs WHERE slug=$1`, [req.params.slug]);
+    const program = await pool.query(`SELECT id FROM programs WHERE slug=$1 AND status <> 'DRAFT'`, [req.params.slug]);
     if (!program.rows.length) return res.status(404).json({ error: 'Program not found' });
     const [agenda, speakers] = await Promise.all([
       pool.query(`SELECT * FROM program_agenda WHERE program_id=$1 AND published=true ORDER BY sort_order,time_label`, [program.rows[0].id]),
@@ -830,7 +898,6 @@ app.post('/api/registrations', async (req, res, next) => {
     }
     const chargeAmount = Math.max(0, Number(program.price_ghs) - discountAmount);
 
-    const ticketCodeValue = ticketCode();
     const phone = normalizePhone(data.phone);
     let paymentMethod = 'FREE';
     let paymentStatus = 'FREE';
@@ -851,11 +918,22 @@ app.post('/api/registrations', async (req, res, next) => {
       }
     }
 
-    const inserted = await pool.query<RegistrationRecord>(`
-      INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,custom_answers)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
-      [program.id,ticketCodeValue,data.full_name,data.email,phone,true,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
-    const registration = inserted.rows[0];
+    let ticketCodeValue = '';
+    let registration: RegistrationRecord | null = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      ticketCodeValue = createTicketCode(program.title);
+      try {
+        const inserted = await pool.query<RegistrationRecord>(`
+          INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,custom_answers)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
+        [program.id,ticketCodeValue,data.full_name,data.email,phone,true,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
+        registration = inserted.rows[0];
+        break;
+      } catch (error: unknown) {
+        if (!isTicketCodeCollision(error)) throw error;
+      }
+    }
+    if (!registration) throw new Error('Unable to allocate a unique ticket code after several attempts');
 
     const pageSettings = await loadPageSettings();
     const messageValues = { name: data.full_name, ticket_code: ticketCodeValue, program: program.title, date: program.date_display, venue: program.venue, city: program.city };
@@ -1691,7 +1769,14 @@ const checkInHandler: RequestHandler = async (req, res, next) => {
     const registration = result.rows[0];
     if (!['FREE','PAID'].includes(registration.payment_status)) return res.status(409).json({ error: 'Payment not confirmed', status: registration.payment_status, registration });
     if (registration.checked_in) return res.status(409).json({ error: 'Ticket already used', status: 'USED', registration });
-    const updated = await pool.query<RegistrationRecord>(`UPDATE registrations SET checked_in=true,checked_in_at=NOW() WHERE id=$1 RETURNING *`, [registration.id]);
+    const updated = await pool.query<RegistrationRecord>(`UPDATE registrations SET checked_in=true,checked_in_at=NOW() WHERE id=$1 AND checked_in=false RETURNING *`, [registration.id]);
+    if (!updated.rows.length) {
+      return res.status(409).json({
+        error: 'Ticket already used',
+        status: 'USED',
+        registration: { ...registration, checked_in: true }
+      });
+    }
     res.json({ ...updated.rows[0], title: registration.title, status: 'VALID' });
   } catch (error) { next(error); }
 };
@@ -1702,26 +1787,57 @@ app.post('/api/usher/checkin', requireUsher, checkInHandler);
 app.post('/api/admin/sms/broadcast', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
   try {
     const data = z.object({
-      program_id: z.string().uuid(),
+      program_id: z.string().uuid().nullable().optional(),
       message: z.string().trim().min(1).max(500)
     }).parse(req.body);
-    const { rows } = await pool.query<{ id: string; full_name: string; phone: string; ticket_code: string; program_id: string }>(
-      `SELECT id,program_id,full_name,phone,ticket_code FROM registrations
-       WHERE program_id=$1 AND communications_opt_in=true AND payment_status IN ('FREE','PAID')`,
-      [data.program_id]
-    );
-    const results: Array<'SENT' | 'SKIPPED' | 'FAILED'> = [];
-    for (const person of rows) {
-      const text = applyMessageTemplate(data.message, { name: person.full_name, ticket_code: person.ticket_code });
-      results.push(await sendTrackedSms(person.phone, text, 'admin_broadcast', person.program_id, person.id));
+    const programId = data.program_id || null;
+    if (programId) {
+      const { rows: programRows } = await pool.query('SELECT 1 FROM programs WHERE id=$1', [programId]);
+      if (!programRows.length) return res.status(404).json({ error: 'Program not found' });
     }
-    await pool.query(`INSERT INTO audit_logs (action,entity_type,details) VALUES ('sms.broadcast','sms',$1)`, [JSON.stringify({ program_id: data.program_id, recipients: rows.length })]);
-    res.json({
-      recipients: rows.length,
-      sent: results.filter(status => status === 'SENT').length,
-      skipped: results.filter(status => status === 'SKIPPED').length,
-      failed: results.filter(status => status === 'FAILED').length
-    });
+    const recipients = await loadBroadcastRecipients(programId, 'sms');
+    const statuses: DeliveryStatus[] = [];
+    for (const recipient of recipients) {
+      const text = applyMessageTemplate(data.message, broadcastVariables(recipient));
+      statuses.push(await sendTrackedSms(normalizePhone(recipient.phone), text, 'admin_broadcast', recipient.program_id, recipient.id));
+    }
+    const summary = summarizeDeliveries(statuses);
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,details) VALUES ('sms.broadcast','sms',$1)`,
+      [JSON.stringify({ program_id: programId, ...summary })]
+    );
+    res.json(summary);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/email/broadcast', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const data = z.object({
+      program_id: z.string().uuid().nullable().optional(),
+      subject: z.string().trim().min(1).max(200),
+      body: z.string().trim().min(1).max(5000)
+    }).parse(req.body);
+    const programId = data.program_id || null;
+    if (programId) {
+      const { rows: programRows } = await pool.query('SELECT 1 FROM programs WHERE id=$1', [programId]);
+      if (!programRows.length) return res.status(404).json({ error: 'Program not found' });
+    }
+    const recipients = await loadBroadcastRecipients(programId, 'email');
+    const statuses: DeliveryStatus[] = [];
+    for (const recipient of recipients) {
+      const variables = broadcastVariables(recipient);
+      statuses.push(await sendTrackedEmail(
+        recipient.email,
+        applyMessageTemplate(data.subject, variables),
+        applyMessageTemplate(data.body, variables)
+      ));
+    }
+    const summary = summarizeDeliveries(statuses);
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,details) VALUES ('email.broadcast','email',$1)`,
+      [JSON.stringify({ program_id: programId, ...summary })]
+    );
+    res.json(summary);
   } catch (error) { next(error); }
 });
 

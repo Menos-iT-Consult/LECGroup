@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import type { FormQuestion, PaymentMethod, PaymentSettings, PaymentStatus, Program } from '../types';
 import { collectCustomAnswers, CustomQuestionFields } from '../public/CustomQuestionFields';
+import { MomoCopyButton } from './MomoCopyButton';
 
 interface VolunteerApplicationPayment {
   id: string;
@@ -12,6 +13,7 @@ interface VolunteerApplicationPayment {
 }
 
 export function VolunteerModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
+  const momoNumber = settings.fallback_number?.trim() || '';
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -159,7 +161,8 @@ export function VolunteerModal({ program, settings, onClose }: { program: Progra
                 {selectedMethod === 'MOMO_FALLBACK' && paymentMethods.includes('MOMO_FALLBACK') && (
                   <div className="rounded-lg bg-white p-3">
                     <b>{settings.fallback_account_name || 'LEC Group'}</b>
-                    <div className="mt-1 text-xl font-black">{settings.fallback_number || 'Official MoMo number unavailable'}</div>
+                    <div className="mt-1 text-xl font-black">{momoNumber || 'Official MoMo number unavailable'}</div>
+                    {momoNumber && <MomoCopyButton number={momoNumber} className="mt-2 py-2" />}
                     {settings.fallback_instructions && <p className="mt-2 whitespace-pre-wrap text-slate-600">{settings.fallback_instructions}</p>}
                     <label className="mt-3 grid gap-1 font-bold">
                       MoMo Transaction ID

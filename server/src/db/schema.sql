@@ -54,6 +54,15 @@ UPDATE programs
 SET volunteer_fee_enabled = false, volunteer_fee_ghs = 0
 WHERE type = 'MASTERCLASS';
 
+UPDATE programs
+SET status = 'DRAFT'
+WHERE slug IN (
+  'ug-summit-2027',
+  'knust-summit-2027',
+  'ada-coe-summit-2027',
+  'financial-intelligence-masterclass'
+);
+
 CREATE TABLE IF NOT EXISTS speakers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR NOT NULL,
@@ -66,6 +75,10 @@ CREATE TABLE IF NOT EXISTS speakers (
 ALTER TABLE speakers
   ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+
+UPDATE speakers
+SET published = false
+WHERE name IN ('Dr. Kwame Mensah', 'Ama Serwaa Boateng', 'Michael Owusu');
 
 CREATE TABLE IF NOT EXISTS program_speakers (
   program_id UUID NOT NULL REFERENCES programs(id) ON DELETE CASCADE,

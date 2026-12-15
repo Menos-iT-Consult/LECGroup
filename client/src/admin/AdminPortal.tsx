@@ -20,7 +20,7 @@ import { PartnerAdmin, WaitlistAdmin, VolunteerApplicationsAdmin } from './Admin
 import { ReadinessAdmin, RefundAdmin, PromoAdmin } from './AdminOperations';
 import { RoleAdmin, AuditAdmin } from './AdminAccess';
 import { ContentAdmin } from './AdminContent';
-import { MetadataAdmin, SettingsAdmin, SmsAdmin } from './AdminConfiguration';
+import { EmailAdmin, MetadataAdmin, SettingsAdmin, SmsAdmin } from './AdminConfiguration';
 
 export function AdminPortal() {
   const setPasswordToken = new URLSearchParams(window.location.search).get('set-password');
@@ -259,6 +259,7 @@ export function AdminPortal() {
         {tab === 'settings' && <SettingsAdmin settings={settings} refresh={() => api<PaymentSettings>('/api/settings/payment').then(setSettings)} />}
         {tab === 'password' && <PasswordAdmin />}
         {tab === 'sms' && <SmsAdmin programs={programs} />}
+        {tab === 'email-broadcast' && <EmailAdmin programs={programs} />}
         {tab === 'notifications' && <AdminNotifications />}
         {tab === 'reports' && <AdminReports />}
     </AdminWorkspace>

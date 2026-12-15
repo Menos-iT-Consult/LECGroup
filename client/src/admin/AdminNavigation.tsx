@@ -1,5 +1,5 @@
 import {
-  GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck,
+  GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck, Send,
   Settings, Ticket, UserCheck, Users
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -19,6 +19,7 @@ export const adminTabs = [
   { id: 'refunds', label: 'Refund requests', detail: 'Review refund requests', Icon: Ticket },
   { id: 'promo', label: 'Promo codes', detail: 'Manage discounts', Icon: Ticket },
   { id: 'sms', label: 'SMS broadcast', detail: 'Message delegates', Icon: MessageSquareText },
+  { id: 'email-broadcast', label: 'Email broadcast', detail: 'Email delegates', Icon: Send },
   { id: 'notifications', label: 'Notifications', detail: 'Email and SMS delivery', Icon: MessageSquareText },
   { id: 'reports', label: 'Reports', detail: 'Metrics and exports', Icon: MonitorCheck },
   { id: 'readiness', label: 'Launch readiness', detail: 'Deployment and service checks', Icon: Settings },
@@ -34,7 +35,7 @@ export type AdminRole = 'SUPER_ADMIN' | 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE';
 
 const roleTabs: Record<AdminRole, AdminTab[]> = {
   SUPER_ADMIN: adminTabs.map(tab => tab.id),
-  PROGRAM_ADMIN: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers','programs','pages','content','partners','forms','sms','notifications','reports','password'],
+  PROGRAM_ADMIN: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers','programs','pages','content','partners','forms','sms','email-broadcast','notifications','reports','password'],
   USHER: [],
   FINANCE: ['overview','inbox','attendees','refunds','promo','settings','notifications','reports','password']
 };
@@ -42,7 +43,7 @@ const roleTabs: Record<AdminRole, AdminTab[]> = {
 export const adminGroups = [
   { label: 'Operations', ids: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers'] as AdminTab[] },
   { label: 'Programs & content', ids: ['programs','pages','content','partners','forms'] as AdminTab[] },
-  { label: 'Support & finance', ids: ['refunds','promo','sms','notifications','reports'] as AdminTab[] },
+  { label: 'Support & finance', ids: ['refunds','promo','sms','email-broadcast','notifications','reports'] as AdminTab[] },
   { label: 'System', ids: ['readiness','roles','audit','metadata','settings','password'] as AdminTab[] }
 ] as const;
 

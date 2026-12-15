@@ -40,16 +40,20 @@ The client and server sources are TypeScript (`.tsx`/`.ts`). `tsx` runs the API 
 - `/privacy/` — Privacy policy
 - `/terms/` — Terms of use
 - `/cookies/` — Cookie preferences
-- `/admin/` — KPI dashboard, attendees and waitlists, program management, configurable forms and page content, content publishing/order controls, launch readiness, payment settings, and opted-in SMS broadcasts
+- `/admin/` — KPI dashboard, attendees and waitlists, program management, configurable forms and page content, content publishing/order controls, launch readiness, payment settings, and opted-in SMS/email broadcasts
 - `/scanner/` — Admin-authenticated gate check-in scanner
 
 Set `ADMIN_EMAIL` and `ADMIN_DEFAULT_PASSWORD` before seeding. The seed script activates that email as a super admin. Active emails in **Admin Roles** can sign in with the shared admin password. If updating an existing deployment, set `ADMIN_EMAIL` and rerun `npm run db:seed`; an existing password is preserved. Change the default password after the initial setup. The scanner and `/api/admin/*` routes require the admin session cookie or bearer JWT.
+
+The seed script does not add example programs or speakers. Create and publish those from the admin dashboard.
 
 Use the admin dashboard's **Form Builder** to configure separate questions for summit registration, masterclass applications, partner inquiries, and volunteer applications. Questions support short answers, paragraphs, email, number, date, single choice, multiple choice, dropdown, and checkbox answers. Required system fields (such as contact and payment details) remain part of the relevant form.
 
 Use **Page Content** to edit page copy, footer social links, and attendee message templates. Use **Speakers & Media** to manage speaker profiles and assignments, program agendas, FAQs, testimonials, impact statistics, gallery images, and sponsor logos, including public visibility and display order.
 
-The registration form has an optional event-updates consent checkbox. Admin SMS broadcasts and scheduled event reminders only target delegates who opted in. Delivery attempts are recorded in the SMS and email status panels. Programs need start/end dates for calendar links and scheduled reminders.
+The registration form has an optional event-updates consent checkbox. Admin SMS and email broadcasts and scheduled event reminders only target delegates who opted in. Broadcasts can target all programs or one program; all-program sends deduplicate by phone/email and use the latest eligible registration for message variables. Click a variable token to insert `{name}`, `{ticket_code}`, `{program}`, `{date}`, `{venue}`, or `{city}` in an SMS message or email subject/body. Delivery attempts are recorded in the SMS and email status panels. Programs need start/end dates for calendar links and scheduled reminders.
+
+New ticket codes use program initials, the registration year, and a unique five-character uppercase alphanumeric suffix. Previously issued codes remain valid. The check-in scanner marks the first successful check-in as admitted and flags repeated scans as already used.
 
 ## Gmail SMTP
 
@@ -78,7 +82,7 @@ Use `POST /api/admin/uploads/presign` to obtain a signed upload URL and public o
 - `DATABASE_URL` should point to a hosted PostgreSQL database such as Neon.
 - Set a unique `CRON_SECRET` in Vercel to authorize the daily event reminder/follow-up job. Scheduled texts require an opted-in attendee, program start/end dates, and an active mNotify key.
 - Run `vercel dev` from the repository root to test both services and their routing locally.
-- Run migrations and seed data against the production database before the first release:
+- Run migrations and initialize the admin role against the production database before the first release:
 
   ```powershell
   npm run db:migrate

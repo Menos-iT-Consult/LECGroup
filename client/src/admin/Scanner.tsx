@@ -17,6 +17,7 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
   const [loginBusy, setLoginBusy] = useState<boolean>(false);
   const [query, setQuery] = useState<string>('');
   const [result, setResult] = useState<Registration | null>(null);
+  const [checkInStatus, setCheckInStatus] = useState<'VALID' | 'USED' | null>(null);
   const [error, setError] = useState<string>('');
   const [cameraError, setCameraError] = useState<string>('');
 
@@ -44,13 +45,19 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
   const check = async (value: string): Promise<void> => {
     setError('');
     setResult(null);
+    setCheckInStatus(null);
     try {
-      const payload = value.includes('SAS-') ? { ticket_code: value } : { phone: value };
+      const payload = /^[A-Z0-9]+-\d{4}-[A-Z0-9]{5,6}$/i.test(value) ? { ticket_code: value } : { phone: value };
       const checkInPath = isUsherPortal ? '/api/usher/checkin' : '/api/admin/checkin';
-      setResult(await api<Registration>(checkInPath, { method: 'POST', body: JSON.stringify(payload) }));
+      const registration = await api<Registration & { status?: string }>(checkInPath, { method: 'POST', body: JSON.stringify(payload) });
+      setResult(registration);
+      setCheckInStatus(registration.status === 'VALID' ? 'VALID' : registration.checked_in ? 'USED' : null);
     } catch (err: unknown) {
       setError(errorMessage(err));
-      if (isApiError(err) && err.data?.registration) setResult(err.data.registration);
+      if (isApiError(err) && err.data?.registration) {
+        setResult(err.data.registration);
+        if ('status' in err.data && err.data.status === 'USED') setCheckInStatus('USED');
+      }
     }
   };
   useEffect(() => {
@@ -107,7 +114,13 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
     );
   }
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); check(query.trim()); };
-  const resultTone = result?.checked_in ? 'used' : result && ['FREE', 'PAID'].includes(result.payment_status) ? 'valid' : 'pending';
+  const resultTone = checkInStatus === 'VALID'
+    ? 'valid'
+    : checkInStatus === 'USED' || result?.checked_in
+      ? 'used'
+      : result && ['FREE', 'PAID'].includes(result.payment_status)
+        ? 'valid'
+        : 'pending';
   const logout = async () => {
     await api(isUsherPortal ? '/api/usher/logout' : '/api/admin/logout', { method: 'POST' }).catch(console.error);
     window.location.href = isUsherPortal ? '/usher/' : '/scanner/';
@@ -144,7 +157,7 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
             <form onSubmit={submit} className="scanner-lookup-form">
               <label htmlFor="ticket-lookup">Ticket code or phone number</label>
               <div className="scanner-lookup-input">
-                <input id="ticket-lookup" className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. SAS-000123" required />
+                <input id="ticket-lookup" className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. SAS-2026-A1B2C" required />
                 <button aria-label="Look up delegate" className="btn btn-primary"><Search size={18} /></button>
               </div>
             </form>
@@ -156,7 +169,7 @@ export function Scanner({ portal = 'admin' }: { portal?: 'admin' | 'usher' }) {
                 </div>
                 <div>
                   <p className="scanner-result-status">
-                    {result.checked_in ? 'Already checked in' : ['FREE', 'PAID'].includes(result.payment_status) ? 'Valid · admit' : 'Payment pending'}
+                    {checkInStatus === 'VALID' ? 'Checked in successfully' : checkInStatus === 'USED' || result.checked_in ? 'Already checked in' : ['FREE', 'PAID'].includes(result.payment_status) ? 'Valid · admit' : 'Payment pending'}
                   </p>
                   <h3>{result.full_name}</h3>
                   <p>{result.title} · {result.ticket_code}</p>

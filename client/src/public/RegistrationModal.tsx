@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { jsPDF } from 'jspdf';
-import { ArrowRight, CheckCircle2, Copy, Download, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download, X } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import type { FormQuestion, PaymentSettings, Program, Registration } from '../types';
 import { CustomQuestionFields, collectCustomAnswers } from './CustomQuestionFields';
+import { MomoCopyButton } from '../components/MomoCopyButton';
 
 export function RegistrationModal({ program, settings, onClose }: { program: Program; settings: PaymentSettings; onClose: () => void }) {
   const isMasterclass = program.type === 'MASTERCLASS';
   const formKey = isMasterclass ? 'masterclass' : 'registration';
+  const momoNumber = settings.fallback_number || '024 504 0255';
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [method, setMethod] = useState<'MOMO_API' | 'MOMO_FALLBACK'>('MOMO_API');
   const [transactionId, setTransactionId] = useState<string>('');
@@ -108,9 +110,9 @@ export function RegistrationModal({ program, settings, onClose }: { program: Pro
               {program.is_paid && method === 'MOMO_FALLBACK' && (
                 <div className="rounded-xl bg-amber-50 p-4 text-sm">
                   <b>{settings.fallback_account_name || 'Success Africa / LEC Group'}</b>
-                  <div className="mt-2 text-2xl font-black">{settings.fallback_number || '024 504 0255'}</div>
+                  <div className="mt-2 text-2xl font-black">{momoNumber}</div>
                   <div>Amount: <b>GHS {Number(program.price_ghs).toFixed(2)}</b></div>
-                  <button type="button" onClick={() => navigator.clipboard?.writeText(settings.fallback_number || '0245040255')} className="btn btn-outline mt-3 py-2"><Copy size={15}/> Copy number</button>
+                  <MomoCopyButton number={momoNumber} className="mt-3 py-2" />
                   <input className="input mt-3" value={transactionId} onChange={event => setTransactionId(event.target.value)} placeholder="MoMo Transaction ID" required />
                 </div>
               )}
