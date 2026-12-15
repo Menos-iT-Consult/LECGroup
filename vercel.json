@@ -62,28 +62,28 @@
       "source": "/:programSlug/volunteer",
       "destination": {
         "service": "client",
-        "path": "/volunteer/index.html"
+        "path": "/"
       }
     },
     {
       "source": "/:programSlug/volunteer/",
       "destination": {
         "service": "client",
-        "path": "/volunteer/index.html"
+        "path": "/"
       }
     },
     {
       "source": "/:programSlug/register",
       "destination": {
         "service": "client",
-        "path": "/register/index.html"
+        "path": "/"
       }
     },
     {
       "source": "/:programSlug/register/",
       "destination": {
         "service": "client",
-        "path": "/register/index.html"
+        "path": "/"
       }
     },
     {

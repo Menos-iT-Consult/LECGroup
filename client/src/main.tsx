@@ -1,7 +1,18 @@
 import { useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CookieBanner, Footer, Header, PublicPortal } from './App';
 import './styles.css';
+
+const RegisterPage = lazy(async () => {
+  const pages = await import('./public/ProgramFormPages');
+  return { default: pages.RegisterPage };
+});
+
+const VolunteerPage = lazy(async () => {
+  const pages = await import('./public/ProgramFormPages');
+  return { default: pages.VolunteerPage };
+});
 
 const rootElement = document.getElementById('root');
 
@@ -43,9 +54,16 @@ function NotFoundPage() {
 }
 
 const isHomePage = window.location.pathname === '/' || window.location.pathname === '/index.html';
+const programFormRoute = window.location.pathname.match(/^\/[^/]+\/(register|volunteer)\/?$/);
 
 createRoot(rootElement).render(
-  isHomePage
+  programFormRoute
+    ? (
+      <Suspense fallback={<main className="mx-auto max-w-3xl px-5 py-20 text-center">Loading program form...</main>}>
+        {programFormRoute[1] === 'register' ? <RegisterPage /> : <VolunteerPage />}
+      </Suspense>
+    )
+    : isHomePage
     ? <>
         <PublicPortal />
         <CookieBanner />
