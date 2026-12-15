@@ -134,22 +134,19 @@ export function GalleryPage() {
                 <p className="text-xs font-black uppercase tracking-[.2em] text-[#a47a10]">Album</p>
                 <h2 className="section-title mt-2">{selectedAlbum.name}</h2>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {selectedAlbum.images.map(image => (
-                  <figure key={image.id} className="group overflow-hidden rounded-2xl bg-white shadow-sm">
+                  <figure key={image.id} className="group relative aspect-[5/3] overflow-hidden rounded-xl bg-slate-200 shadow-sm">
                     <img
                       src={image.image_url}
                       alt={image.title || image.caption || `${selectedAlbum.name} photo`}
                       loading="lazy"
                       decoding="async"
-                      className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                     />
-                    {(image.title || image.caption) && (
-                      <figcaption className="p-4">
-                        {image.title && <h3 className="font-bold text-emerald-950">{image.title}</h3>}
-                        {image.caption && <p className="mt-1 text-sm leading-6 text-slate-600">{image.caption}</p>}
-                      </figcaption>
-                    )}
+                    <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#12372a]/95 via-[#12372a]/55 to-transparent px-4 pb-4 pt-12 text-sm font-bold text-white">
+                      {selectedAlbum.name}
+                    </figcaption>
                   </figure>
                 ))}
               </div>
