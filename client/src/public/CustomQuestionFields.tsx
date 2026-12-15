@@ -23,14 +23,15 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
     });
   };
 
-  return <>{fields.filter(field => field.visible !== false).map(field => {
+  return <>{fields.filter(field => field.visible !== false).map((field, index) => {
     const name = `custom_${field.id}`;
+    const labelId = `custom-question-${field.id}`;
     const required = field.required && field.type !== 'multiple_choice';
     const inputClass = 'input';
     let control: React.ReactNode;
     switch (field.type) {
       case 'paragraph':
-        control = <textarea className={inputClass} name={name} rows={3} required={required} />;
+        control = <textarea className={inputClass} name={name} rows={3} required={required} aria-labelledby={labelId} />;
         break;
       case 'single_choice':
         control = (
@@ -137,7 +138,7 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
         }
         break;
       case 'dropdown':
-        control = <select className={inputClass} name={name} required={required}><option value="">Select an option</option>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>;
+        control = <select className={inputClass} name={name} required={required} aria-labelledby={labelId}><option value="">Select an option</option>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>;
         break;
       case 'checkbox':
         control = (
@@ -154,9 +155,19 @@ export function CustomQuestionFields({ fields }: { fields: FormQuestion[] }) {
         );
         break;
       default:
-        control = <input className={inputClass} name={name} type={field.type === 'short_text' ? 'text' : field.type} required={required} />;
+        control = <input className={inputClass} name={name} type={field.type === 'short_text' ? 'text' : field.type} required={required} aria-labelledby={labelId} />;
     }
-    return <div key={field.id} className="grid gap-2 text-sm font-bold"><span>{field.label}{field.required && <span className="text-red-600"> *</span>}</span>{control}</div>;
+    return (
+      <fieldset key={field.id} className="custom-question-field">
+        <legend className="custom-question-legend">
+          <span className="custom-question-number" aria-hidden="true">{index + 1}</span>
+          <span id={labelId} className="custom-question-title">
+            {field.label}{field.required && <span className="custom-question-required"> *</span>}
+          </span>
+        </legend>
+        <div className="custom-question-control">{control}</div>
+      </fieldset>
+    );
   })}</>;
 }
 
