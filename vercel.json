@@ -5,7 +5,25 @@
       "root": "client",
       "framework": "vite",
       "buildCommand": "npm run build",
-      "outputDirectory": "dist"
+      "outputDirectory": "dist",
+      "rewrites": [
+        {
+          "source": "/(.*)/volunteer",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/(.*)/volunteer/",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/(.*)/register",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/(.*)/register/",
+          "destination": "/index.html"
+        }
+      ]
     },
     "server": {
       "root": "server",
@@ -21,6 +39,26 @@
     }
   ],
   "redirects": [
+    {
+      "source": "/success-africa-summit-2027/volunteer",
+      "destination": "/success-africa-summit/volunteer",
+      "permanent": true
+    },
+    {
+      "source": "/success-africa-summit-2027/volunteer/",
+      "destination": "/success-africa-summit/volunteer/",
+      "permanent": true
+    },
+    {
+      "source": "/success-africa-summit-2027/register",
+      "destination": "/success-africa-summit/register",
+      "permanent": true
+    },
+    {
+      "source": "/success-africa-summit-2027/register/",
+      "destination": "/success-africa-summit/register/",
+      "permanent": true
+    },
     {
       "source": "/usher",
       "destination": "/usher/",
@@ -61,29 +99,25 @@
     {
       "source": "/(.*)/volunteer",
       "destination": {
-        "service": "client",
-        "path": "/"
+        "service": "client"
       }
     },
     {
       "source": "/(.*)/volunteer/",
       "destination": {
-        "service": "client",
-        "path": "/"
+        "service": "client"
       }
     },
     {
       "source": "/(.*)/register",
       "destination": {
-        "service": "client",
-        "path": "/"
+        "service": "client"
       }
     },
     {
       "source": "/(.*)/register/",
       "destination": {
-        "service": "client",
-        "path": "/"
+        "service": "client"
       }
     },
     {
