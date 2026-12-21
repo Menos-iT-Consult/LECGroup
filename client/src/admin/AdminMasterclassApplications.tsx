@@ -78,7 +78,7 @@ export function AdminMasterclassApplications({ rows, programs, formQuestions, on
       <div className="card overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-            <tr><th className="p-4">Applicant</th><th>Masterclass</th><th>Payment</th><th>Ticket</th><th>Applied</th><th /></tr>
+            <tr><th className="p-4">Applicant</th><th>Masterclass</th><th>Tier / MoMo reference</th><th>Payment</th><th>Ticket</th><th>Applied</th><th /></tr>
           </thead>
           <tbody>
             {pagedApplications.map(application => (
@@ -92,6 +92,10 @@ export function AdminMasterclassApplications({ rows, programs, formQuestions, on
                   )}
                 </td>
                 <td>{application.title}</td>
+                <td className="py-3">
+                  <div>{application.tier_name || '—'}</div>
+                  {application.momo_reference_id && <div className="mt-1 text-xs text-slate-500">MoMo: {application.momo_reference_id}</div>}
+                </td>
                 <td><span className={`badge ${['FREE','PAID'].includes(application.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>{application.payment_status}</span></td>
                 <td className="font-mono font-bold">{application.ticket_code}</td>
                 <td>{application.created_at ? new Date(application.created_at).toLocaleDateString() : '—'}</td>

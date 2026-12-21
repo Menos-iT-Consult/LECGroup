@@ -189,6 +189,11 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                 : ['FREE','PAID'].includes(registration.payment_status) ? 'Registration Confirmed' : 'Pending Verification'}</h3>
               <p className="mt-1 text-sm text-slate-500">{program.title}</p>
               {registration.tier_name && <p className="mt-2 text-sm font-bold text-emerald-900">Selected tier: {registration.tier_name}</p>}
+              {registration.momo_reference_id && (
+                <p className="mt-2 text-sm text-slate-600">
+                  MoMo reference: <span className="font-bold text-slate-900">{registration.momo_reference_id}</span>
+                </p>
+              )}
               <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
               <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>
               <div className="mt-5 flex flex-wrap justify-center gap-3">

@@ -2183,12 +2183,12 @@ app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADM
     if (req.query.payment_status) { params.push(req.query.payment_status); conditions.push(`r.payment_status=$${params.length}`); }
     if (req.query.program_type) { params.push(req.query.program_type); conditions.push(`p.type=$${params.length}`); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.tier_name,r.tier_price_ghs,r.tier_benefits,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
+    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.momo_reference_id,r.tier_name,r.tier_price_ghs,r.tier_benefits,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
     res.setHeader('Content-Type','text/csv');
     res.setHeader('Content-Disposition','attachment; filename="delegates.csv"');
     const escape = (v: unknown): string => `"${String(v ?? '').replaceAll('"','""')}"`;
-    res.write(['Ticket','Name','Email','Phone','Institution','Payment','Tier','Tier Price','Tier Benefits','Amount','Checked In','Created','Program','Custom Answers'].join(',') + '\n');
-    for (const r of rows) res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.tier_name,r.tier_price_ghs,JSON.stringify(r.tier_benefits || []),r.amount_paid_ghs,r.checked_in,r.created_at,r.title,JSON.stringify(r.custom_answers || {})].map(escape).join(',') + '\n');
+    res.write(['Ticket','Name','Email','Phone','Institution','Payment','Tier','Tier Price','Tier Benefits','MoMo Reference','Amount','Checked In','Created','Program','Custom Answers'].join(',') + '\n');
+    for (const r of rows) res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.tier_name,r.tier_price_ghs,JSON.stringify(r.tier_benefits || []),r.momo_reference_id,r.amount_paid_ghs,r.checked_in,r.created_at,r.title,JSON.stringify(r.custom_answers || {})].map(escape).join(',') + '\n');
     res.end();
   } catch (error) { next(error); }
 });

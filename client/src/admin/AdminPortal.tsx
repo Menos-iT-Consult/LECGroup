@@ -218,7 +218,7 @@ export function AdminPortal() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Delegate</th><th>Program</th><th>Ticket</th><th>Payment</th><th>Check-in</th><th /></tr></thead>
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Delegate</th><th>Program</th><th>Tier / MoMo reference</th><th>Ticket</th><th>Payment</th><th>Check-in</th><th /></tr></thead>
                 <tbody>{pagedRegistrations.map(registration => (
                   <tr key={registration.id} className="border-t">
                     <td className="p-4">
@@ -226,7 +226,12 @@ export function AdminPortal() {
                       <div className="text-xs text-slate-500">{registration.phone}</div>
                       <SubmissionAnswers value={registration.custom_answers} questions={formQuestions.registration} />
                     </td>
-                    <td>{registration.title}</td><td className="font-mono font-bold">{registration.ticket_code}</td>
+                    <td>{registration.title}</td>
+                    <td className="py-3">
+                      <div>{registration.tier_name || '—'}</div>
+                      {registration.momo_reference_id && <div className="mt-1 text-xs text-slate-500">MoMo: {registration.momo_reference_id}</div>}
+                    </td>
+                    <td className="font-mono font-bold">{registration.ticket_code}</td>
                     <td><span className={`badge ${['FREE','PAID'].includes(registration.payment_status) ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{registration.payment_status}</span></td>
                     <td>{registration.checked_in ? <CheckCircle2 className="text-emerald-600" size={18}/> : 'Not checked'}</td>
                     <td className="pr-4">{registration.payment_status === 'PENDING_VERIFY' && <button onClick={() => approve(registration.id)} className="btn btn-gold py-2">Approve</button>}</td>
