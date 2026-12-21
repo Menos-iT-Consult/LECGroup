@@ -157,6 +157,18 @@
       }
     },
     {
+      "source": "/careers",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
+      "source": "/careers/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    },
+    {
       "source": "/partner",
       "destination": {
         "service": "client"

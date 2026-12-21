@@ -94,6 +94,25 @@ CREATE TABLE IF NOT EXISTS program_speakers (
   PRIMARY KEY (program_id, speaker_id)
 );
 
+CREATE TABLE IF NOT EXISTS career_opportunities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  opportunity_type VARCHAR NOT NULL CHECK (opportunity_type IN ('JOB','INTERNSHIP')),
+  title VARCHAR NOT NULL,
+  department VARCHAR,
+  location VARCHAR,
+  work_arrangement VARCHAR,
+  summary TEXT,
+  description TEXT NOT NULL,
+  requirements TEXT,
+  application_url TEXT,
+  deadline DATE,
+  status VARCHAR NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','CLOSED')),
+  published BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS registrations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   program_id UUID NOT NULL REFERENCES programs(id) ON DELETE CASCADE,

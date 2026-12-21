@@ -21,6 +21,7 @@ import { ReadinessAdmin, RefundAdmin, PromoAdmin } from './AdminOperations';
 import { RoleAdmin, AuditAdmin } from './AdminAccess';
 import { ContentAdmin } from './AdminContent';
 import { EmailAdmin, MetadataAdmin, SettingsAdmin, SmsAdmin } from './AdminConfiguration';
+import { AdminCareers } from './AdminCareers';
 
 export function AdminPortal() {
   const setPasswordToken = new URLSearchParams(window.location.search).get('set-password');
@@ -247,6 +248,7 @@ export function AdminPortal() {
         {tab === 'volunteers' && <VolunteerApplicationsAdmin formQuestions={formQuestions.volunteer} />}
         {tab === 'readiness' && <ReadinessAdmin />}
         {tab === 'programs' && <ProgramAdmin programs={programs} refresh={() => api<Program[]>('/api/admin/programs').then(setPrograms)} />}
+        {tab === 'careers' && <AdminCareers />}
         {tab === 'pages' && <PageSettingsAdmin settings={pageSettings} refresh={() => api<PageSettings>('/api/settings/pages').then(setPageSettings)} />}
         {tab === 'content' && <ContentAdmin programs={programs} />}
         {tab === 'partners' && <PartnerAdmin formQuestions={formQuestions.partner} />}

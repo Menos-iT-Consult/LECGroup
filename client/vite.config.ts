@@ -40,6 +40,7 @@ export default defineConfig({
         programs: resolve(__dirname, 'programs/index.html'),
         gallery: resolve(__dirname, 'gallery/index.html'),
         masterclasses: resolve(__dirname, 'masterclasses/index.html'),
+        careers: resolve(__dirname, 'careers/index.html'),
         partner: resolve(__dirname, 'partner/index.html'),
         program: resolve(__dirname, 'program/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),

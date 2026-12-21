@@ -1,5 +1,5 @@
 import {
-  GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck, Send,
+  Briefcase, GraduationCap, Landmark, LockKeyhole, MessageSquareText, MonitorCheck, Send,
   Settings, Ticket, UserCheck, Users
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -12,6 +12,7 @@ export const adminTabs = [
   { id: 'waitlist', label: 'Waitlist', detail: 'Waiting list entries', Icon: Users },
   { id: 'volunteers', label: 'Volunteer applications', detail: 'Review volunteer applicants', Icon: UserCheck },
   { id: 'programs', label: 'Programs', detail: 'Programs & masterclasses', Icon: GraduationCap },
+  { id: 'careers', label: 'Careers', detail: 'Jobs & internships', Icon: Briefcase },
   { id: 'pages', label: 'Pages', detail: 'Page content & calls to action', Icon: MonitorCheck },
   { id: 'content', label: 'Speakers & media', detail: 'Site content and media', Icon: MonitorCheck },
   { id: 'partners', label: 'Partner inquiries', detail: 'Sponsorship requests', Icon: Landmark },
@@ -35,14 +36,14 @@ export type AdminRole = 'SUPER_ADMIN' | 'PROGRAM_ADMIN' | 'USHER' | 'FINANCE';
 
 const roleTabs: Record<AdminRole, AdminTab[]> = {
   SUPER_ADMIN: adminTabs.map(tab => tab.id),
-  PROGRAM_ADMIN: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers','programs','pages','content','partners','forms','sms','email-broadcast','notifications','reports','password'],
+  PROGRAM_ADMIN: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers','programs','careers','pages','content','partners','forms','sms','email-broadcast','notifications','reports','password'],
   USHER: [],
   FINANCE: ['overview','inbox','attendees','refunds','promo','settings','notifications','reports','password']
 };
 
 export const adminGroups = [
   { label: 'Operations', ids: ['overview','inbox','attendees','masterclass-applications','waitlist','volunteers'] as AdminTab[] },
-  { label: 'Programs & content', ids: ['programs','pages','content','partners','forms'] as AdminTab[] },
+  { label: 'Programs & content', ids: ['programs','careers','pages','content','partners','forms'] as AdminTab[] },
   { label: 'Support & finance', ids: ['refunds','promo','sms','email-broadcast','notifications','reports'] as AdminTab[] },
   { label: 'System', ids: ['readiness','roles','audit','metadata','settings','password'] as AdminTab[] }
 ] as const;

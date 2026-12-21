@@ -580,7 +580,7 @@ app.get('/sitemap.xml', async (_, res, next) => {
       `SELECT slug FROM programs WHERE status='OPEN' ORDER BY created_at DESC`
     );
     const siteUrl = 'https://www.lecgroup.org';
-    const staticPaths = ['/', '/programs/', '/gallery/', '/masterclasses/', '/partner/', '/privacy/', '/terms/'];
+    const staticPaths = ['/', '/programs/', '/gallery/', '/masterclasses/', '/careers/', '/partner/', '/privacy/', '/terms/'];
     const locations = [
       ...staticPaths.map(path => new URL(path, siteUrl).toString()),
       ...rows.map(program => new URL(`/program/?slug=${encodeURIComponent(program.slug)}`, siteUrl).toString())
@@ -728,6 +728,18 @@ app.get('/api/programs/:slug/agenda', async (req, res, next) => {
       pool.query(`SELECT s.* FROM speakers s JOIN program_speakers ps ON ps.speaker_id=s.id WHERE ps.program_id=$1 AND s.published=true ORDER BY s.sort_order,s.name`, [program.rows[0].id])
     ]);
     res.json({ agenda: agenda.rows, speakers: speakers.rows });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/careers', async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT id,opportunity_type,title,department,location,work_arrangement,summary,description,
+             requirements,application_url,deadline,status,published,sort_order,created_at,updated_at
+      FROM career_opportunities
+      WHERE published=true AND status='OPEN' AND (deadline IS NULL OR deadline >= CURRENT_DATE)
+      ORDER BY sort_order ASC,created_at DESC`);
+    res.json(rows);
   } catch (error) { next(error); }
 });
 
@@ -1731,6 +1743,97 @@ app.get('/api/admin/volunteer-applications/export', requireAdmin, requireRoles('
       res.write([row.full_name,row.email,row.phone,row.program,row.preferred_role,row.availability,row.experience,row.motivation,row.status,row.payment_method,row.payment_status,row.amount_due_ghs,row.amount_paid_ghs,row.momo_reference_id,row.created_at].map(escape).join(',') + '\n');
     }
     res.end();
+  } catch (error) { next(error); }
+});
+
+const careerOpportunitySchema = z.object({
+  opportunity_type: z.enum(['JOB','INTERNSHIP']),
+  title: z.string().trim().min(2).max(200),
+  department: z.string().trim().max(160),
+  location: z.string().trim().max(200),
+  work_arrangement: z.enum(['','On-site','Hybrid','Remote']),
+  summary: z.string().trim().max(600),
+  description: z.string().trim().min(1).max(10000),
+  requirements: z.string().trim().max(10000),
+  application_url: z.string().trim().max(2048).refine(value =>
+    value === ''
+    || httpUrlSchema.safeParse(value).success
+    || /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(value),
+    'Application link must be an HTTP(S) URL or a mailto address'
+  ),
+  deadline: z.iso.date().nullable(),
+  status: z.enum(['OPEN','CLOSED']),
+  published: z.boolean(),
+  sort_order: z.number().int().min(0).max(100000)
+}).strict();
+
+app.get('/api/admin/careers', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (_, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT id,opportunity_type,title,department,location,work_arrangement,summary,description,
+             requirements,application_url,deadline,status,published,sort_order,created_at,updated_at
+      FROM career_opportunities
+      ORDER BY sort_order ASC,created_at DESC`);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/careers', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const data = careerOpportunitySchema.parse(req.body);
+    const { rows } = await pool.query(`
+      INSERT INTO career_opportunities
+        (opportunity_type,title,department,location,work_arrangement,summary,description,requirements,
+         application_url,deadline,status,published,sort_order)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      RETURNING *`,
+      [data.opportunity_type,data.title,data.department || null,data.location || null,data.work_arrangement || null,
+        data.summary || null,data.description,data.requirements || null,data.application_url || null,data.deadline,
+        data.status,data.published,data.sort_order]);
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('career.created','career_opportunity',$1,$2)`,
+      [rows[0].id,JSON.stringify({ title: data.title, opportunity_type: data.opportunity_type })]
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/careers/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const data = careerOpportunitySchema.parse(req.body);
+    const { rows } = await pool.query(`
+      UPDATE career_opportunities
+      SET opportunity_type=$2,title=$3,department=$4,location=$5,work_arrangement=$6,summary=$7,
+          description=$8,requirements=$9,application_url=$10,deadline=$11,status=$12,published=$13,
+          sort_order=$14,updated_at=NOW()
+      WHERE id=$1
+      RETURNING *`,
+      [id,data.opportunity_type,data.title,data.department || null,data.location || null,data.work_arrangement || null,
+        data.summary || null,data.description,data.requirements || null,data.application_url || null,data.deadline,
+        data.status,data.published,data.sort_order]);
+    if (!rows.length) return res.status(404).json({ error: 'Career opportunity not found' });
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('career.updated','career_opportunity',$1,$2)`,
+      [id,JSON.stringify({ title: data.title, opportunity_type: data.opportunity_type })]
+    );
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.delete('/api/admin/careers/:id', requireAdmin, requireRoles('SUPER_ADMIN','PROGRAM_ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const { rows } = await pool.query(
+      'DELETE FROM career_opportunities WHERE id=$1 RETURNING title',
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Career opportunity not found' });
+    await pool.query(
+      `INSERT INTO audit_logs (action,entity_type,entity_id,details) VALUES ('career.deleted','career_opportunity',$1,$2)`,
+      [id,JSON.stringify({ title: rows[0].title })]
+    );
+    res.json({ ok: true });
   } catch (error) { next(error); }
 });
 

@@ -25,6 +25,7 @@ declare module 'lucide-react' {
   >;
 
   export const ArrowRight: LucideIcon;
+  export const Briefcase: LucideIcon;
   export const CalendarDays: LucideIcon;
   export const CheckCircle2: LucideIcon;
   export const Copy: LucideIcon;

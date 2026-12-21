@@ -35,6 +35,25 @@ export interface Program {
   remaining_seats?: number;
 }
 
+export interface CareerOpportunity {
+  id: string;
+  opportunity_type: 'JOB' | 'INTERNSHIP';
+  title: string;
+  department: string | null;
+  location: string | null;
+  work_arrangement: string | null;
+  summary: string | null;
+  description: string;
+  requirements: string | null;
+  application_url: string | null;
+  deadline: string | null;
+  status: 'OPEN' | 'CLOSED';
+  published: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PaymentSettings {
   momo_api_enabled?: boolean;
   fallback_enabled?: boolean;

@@ -77,6 +77,7 @@ export function Header({
             <a href="/programs/" className={navClass(isProgramsPage)} aria-current={isProgramsPage ? 'page' : undefined}>Programs</a>
             <a href="/gallery/" className={navClass(isGalleryPage)} aria-current={isGalleryPage ? 'page' : undefined}>Gallery</a>
             <a href="/masterclasses/" className={navClass(currentPath === '/masterclasses')} aria-current={currentPath === '/masterclasses' ? 'page' : undefined}>Masterclasses</a>
+            <a href="/careers/" className={navClass(currentPath === '/careers')} aria-current={currentPath === '/careers' ? 'page' : undefined}>Careers</a>
             <a href="/partner/" className={navClass(currentPath === '/partner')} aria-current={currentPath === '/partner' ? 'page' : undefined}>Partner With Us</a>
           </>}
           {admin && (
@@ -122,6 +123,7 @@ export function Footer() {
             <a className="hover:text-[#f2c94c]" href="/programs/">Programs</a>
             <a className="hover:text-[#f2c94c]" href="/gallery/">Gallery</a>
             <a className="hover:text-[#f2c94c]" href="/masterclasses/">Masterclasses</a>
+            <a className="hover:text-[#f2c94c]" href="/careers/">Careers</a>
             <a className="hover:text-[#f2c94c]" href="/partner/">Partner With Us</a>
           </div>
         </div>
