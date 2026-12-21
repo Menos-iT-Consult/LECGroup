@@ -17,7 +17,8 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
   const programData = (form: FormData) => {
     const formType = form.get('type');
     const type: Program['type'] = formType === 'MASTERCLASS' || formType === 'OTHER' ? formType : 'SUMMIT';
-    const tiers = JSON.parse(String(form.get('pricing_tiers') || '[]')) as ProgramPricingTier[];
+    const tiers = (JSON.parse(String(form.get('pricing_tiers') || '[]')) as ProgramPricingTier[])
+      .map(tier => ({ ...tier, benefits: tier.benefits.map(benefit => benefit.trim()).filter(Boolean) }));
     return {
       title: String(form.get('title') ?? ''),
       type,
@@ -132,7 +133,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
                 </label>
                 <label className="grid gap-1 text-sm font-bold md:col-span-2">
                   Benefits (one per line)
-                  <textarea className="input" rows={3} value={tier.benefits.join('\n')} placeholder={'Event access\nCertificate'} onChange={event => setPricingTiers(current => current.map(item => item.id === tier.id ? { ...item, benefits: event.target.value.split('\n').map(benefit => benefit.trim()).filter(Boolean) } : item))} />
+                  <textarea className="input" rows={3} value={tier.benefits.join('\n')} placeholder={'Event access\nCertificate'} onChange={event => setPricingTiers(current => current.map(item => item.id === tier.id ? { ...item, benefits: event.target.value.split('\n') } : item))} />
                 </label>
                 <button type="button" className="btn btn-outline py-2 text-red-700 md:col-span-2 md:justify-self-end" aria-label={`Remove ${tier.name || `tier ${index + 1}`}`} onClick={() => setPricingTiers(current => current.filter(item => item.id !== tier.id))}>Remove tier</button>
               </div>
