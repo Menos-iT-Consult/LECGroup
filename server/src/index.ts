@@ -59,6 +59,16 @@ const isTicketCodeCollision = (error: unknown): boolean =>
   && error.code === '23505'
   && 'constraint' in error
   && error.constraint === 'registrations_ticket_code_key';
+const pricingTiersSchema = z.array(z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(100),
+  price_ghs: z.coerce.number().finite().min(0).max(1_000_000),
+  benefits: z.array(z.string().trim().min(1).max(500)).max(30)
+}).strict()).max(20).superRefine((tiers, context) => {
+  if (new Set(tiers.map(tier => tier.id)).size !== tiers.length) {
+    context.addIssue({ code: 'custom', message: 'Tier IDs must be unique' });
+  }
+});
 const slugifyProgramName = (name: string): string =>
   name.normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -943,6 +953,7 @@ const registrationSchema = z.object({
   payment_method: z.enum(['FREE', 'MOMO_API', 'MOMO_FALLBACK']).optional(),
   momo_transaction_id: z.string().optional(),
   promo_code: z.string().optional(),
+  tier_id: z.string().uuid().optional(),
   custom_answers: z.record(z.string(), z.unknown()).optional()
 });
 
@@ -955,18 +966,30 @@ app.post('/api/registrations', async (req, res, next) => {
     if (!program.registration_enabled) {
       return res.status(403).json({ error: 'Registration is not available for this program' });
     }
+    const pricingTiers = program.pricing_tiers || [];
+    const selectedTier = data.tier_id
+      ? pricingTiers.find(tier => tier.id === data.tier_id)
+      : undefined;
+    if (pricingTiers.length && !data.tier_id) {
+      return res.status(400).json({ error: 'Choose a registration tier' });
+    }
+    if (data.tier_id && !selectedTier) {
+      return res.status(400).json({ error: 'The selected tier is not available for this program' });
+    }
     const formKey = program.type === 'MASTERCLASS' ? 'masterclass' : 'registration';
     const customAnswers = await validateCustomAnswers(formKey, data.custom_answers);
     const count = await pool.query(`SELECT COUNT(*)::int FROM registrations WHERE program_id=$1 AND payment_status IN ('FREE','PAID','PENDING_API','PENDING_VERIFY')`, [program.id]);
     if (Number(count.rows[0].count) >= program.capacity) return res.status(409).json({ error: 'This program is full' });
+    const tierPrice = selectedTier ? Number(selectedTier.price_ghs) : Number(program.price_ghs);
     let discountAmount = 0;
     let promoCode = data.promo_code?.trim().toUpperCase() || null;
     if (promoCode) {
       const promo = await pool.query<{ discount_percent: string; discount_amount: string }>(`SELECT discount_percent,discount_amount FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [promoCode]);
       if (!promo.rows.length) return res.status(400).json({ error: 'Promo code is invalid or expired' });
-      discountAmount = Math.max(0, Number(promo.rows[0].discount_amount) || (Number(program.price_ghs) * Number(promo.rows[0].discount_percent) / 100));
+      discountAmount = Math.min(tierPrice, Math.max(0, Number(promo.rows[0].discount_amount) || (tierPrice * Number(promo.rows[0].discount_percent) / 100)));
     }
-    const chargeAmount = Math.max(0, Number(program.price_ghs) - discountAmount);
+    const chargeAmount = Math.max(0, tierPrice - discountAmount);
+    const requiresPayment = chargeAmount > 0 && (selectedTier !== undefined || program.is_paid);
 
     const phone = normalizePhone(data.phone);
     let paymentMethod = 'FREE';
@@ -975,7 +998,7 @@ app.post('/api/registrations', async (req, res, next) => {
     let payerNumber = null;
     let amountPaid = 0;
 
-    if (program.is_paid) {
+    if (requiresPayment) {
       paymentMethod = data.payment_method || 'MOMO_FALLBACK';
       if (paymentMethod === 'MOMO_API') {
         paymentStatus = 'PENDING_API';
@@ -994,9 +1017,9 @@ app.post('/api/registrations', async (req, res, next) => {
       ticketCodeValue = createTicketCode(program.title);
       try {
         const inserted = await pool.query<RegistrationRecord>(`
-          INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,custom_answers)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) RETURNING *`,
-        [program.id,ticketCodeValue,data.full_name,data.email,phone,true,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,JSON.stringify(customAnswers)]);
+          INSERT INTO registrations (program_id,ticket_code,full_name,email,phone,communications_opt_in,institution,level_or_role,payment_method,payment_status,momo_reference_id,payer_momo_number,amount_paid_ghs,promo_code,discount_amount_ghs,tier_id,tier_name,tier_price_ghs,tier_benefits,custom_answers)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb) RETURNING *`,
+        [program.id,ticketCodeValue,data.full_name,data.email,phone,true,data.institution || (typeof customAnswers.institution === 'string' ? customAnswers.institution : null),data.level_or_role || (typeof customAnswers.level_or_role === 'string' ? customAnswers.level_or_role : null),paymentMethod,paymentStatus,momoReferenceId,payerNumber,amountPaid,promoCode,discountAmount,selectedTier?.id ?? null,selectedTier?.name ?? null,selectedTier ? tierPrice : null,selectedTier ? JSON.stringify(selectedTier.benefits) : null,JSON.stringify(customAnswers)]);
         registration = inserted.rows[0];
         break;
       } catch (error: unknown) {
@@ -1091,14 +1114,14 @@ app.post('/api/registrations/:id/refund', async (req, res, next) => {
 
 app.get('/api/registrations/:id/payment-status', async (req, res, next) => {
   try {
-    const result = await pool.query<RegistrationProgramRecord>('SELECT r.*,p.title,p.price_ghs FROM registrations r JOIN programs p ON p.id=r.program_id WHERE r.id=$1', [req.params.id]);
+    const result = await pool.query<RegistrationProgramRecord>('SELECT r.*,p.title,COALESCE(r.tier_price_ghs,p.price_ghs) AS price_ghs FROM registrations r JOIN programs p ON p.id=r.program_id WHERE r.id=$1', [req.params.id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Registration not found' });
     const registration = result.rows[0];
     if (registration.payment_status !== 'PENDING_API') return res.json({ status: registration.payment_status });
     if (!registration.momo_reference_id) return res.status(409).json({ error: 'MoMo reference is unavailable' });
     const momo = await getRequestToPayStatus(registration.momo_reference_id);
     if (momo.status === 'SUCCESSFUL') {
-      const paidAmount = Math.max(0, Number(registration.price_ghs) - Number((registration as RegistrationRecord & { discount_amount_ghs?: number }).discount_amount_ghs || 0));
+      const paidAmount = Math.max(0, Number(registration.price_ghs) - Number(registration.discount_amount_ghs || 0));
       const { rowCount } = await pool.query(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=$1 WHERE id=$2 AND payment_status='PENDING_API'`, [paidAmount,registration.id]);
       if (rowCount) {
         const pageSettings = await loadPageSettings();
@@ -1720,6 +1743,7 @@ app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
       start_date:z.string().datetime({ offset: true }).nullable().optional(),
       end_date:z.string().datetime({ offset: true }).nullable().optional(),
       is_paid:z.boolean().optional(), price_ghs:z.coerce.number().optional(), banner_url:z.string().optional(),
+      pricing_tiers:pricingTiersSchema.optional(),
       volunteer_fee_enabled:z.boolean().optional(), volunteer_fee_ghs:z.coerce.number().min(0).optional(),
       registration_enabled:z.boolean().optional(), volunteer_enabled:z.boolean().optional(),
       highlights:z.array(z.string()).optional(), status:z.enum(['OPEN','CLOSED','DRAFT']).optional()
@@ -1734,10 +1758,11 @@ app.post('/api/admin/programs', requireAdmin, requireRoles('SUPER_ADMIN','PROGRA
     if (d.end_date && d.start_date && new Date(d.end_date) < new Date(d.start_date)) {
       return res.status(400).json({ error: 'Program end date must be after its start date' });
     }
+    const isPaid = d.is_paid === true || (d.pricing_tiers || []).some(tier => tier.price_ghs > 0);
     const slug = await uniqueProgramSlug(d.title);
-    const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,registration_enabled,volunteer_enabled,banner_url,highlights,status)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
-      [d.title,slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,d.is_paid||false,d.price_ghs||0,volunteerFeeEnabled,volunteerFee,d.registration_enabled ?? true,volunteerEnabled,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
+    const { rows } = await pool.query(`INSERT INTO programs (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,pricing_tiers,volunteer_fee_enabled,volunteer_fee_ghs,registration_enabled,volunteer_enabled,banner_url,highlights,status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,
+      [d.title,slug,d.type,d.category||null,d.description||null,d.venue||null,d.city||null,d.date_display||null,d.start_date||null,d.end_date||null,d.capacity,isPaid,d.price_ghs||0,JSON.stringify(d.pricing_tiers || []),volunteerFeeEnabled,volunteerFee,d.registration_enabled ?? true,volunteerEnabled,d.banner_url||null,JSON.stringify(d.highlights||[]),d.status||'OPEN']);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
 });
@@ -1767,6 +1792,9 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
     const volunteerFee = isMasterclass ? 0 : d?.volunteer_fee_ghs === undefined ? null : z.coerce.number().min(0).parse(d.volunteer_fee_ghs);
     const registrationEnabled = d?.registration_enabled === undefined ? null : z.boolean().parse(d.registration_enabled);
     const volunteerEnabled = isMasterclass ? false : d?.volunteer_enabled === undefined ? null : z.boolean().parse(d.volunteer_enabled);
+    const pricingTiers = d?.pricing_tiers === undefined ? null : pricingTiersSchema.parse(d.pricing_tiers);
+    const requestedIsPaid = d?.is_paid === undefined ? null : z.boolean().parse(d.is_paid);
+    const isPaid = pricingTiers?.some(tier => tier.price_ghs > 0) ? true : requestedIsPaid;
     if (volunteerFeeEnabled === true && volunteerFee !== null && volunteerFee <= 0) {
       return res.status(400).json({ error: 'Set a volunteer application fee above zero before enabling it' });
     }
@@ -1781,8 +1809,8 @@ app.put('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','PRO
       }
     }
     const slug = title ? await uniqueProgramSlug(title, id) : null;
-    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date),volunteer_fee_enabled=COALESCE($16,volunteer_fee_enabled),volunteer_fee_ghs=COALESCE($17,volunteer_fee_ghs),type=COALESCE($19,type),registration_enabled=COALESCE($20,registration_enabled),volunteer_enabled=COALESCE($21,volunteer_enabled) WHERE id=$18 RETURNING *`,
-      [title,slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,d.is_paid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,volunteerFeeEnabled,volunteerFee,id,type,registrationEnabled,volunteerEnabled]);
+    const { rows } = await pool.query<ProgramRecord>(`UPDATE programs SET title=COALESCE($1,title),slug=COALESCE($2,slug),category=COALESCE($3,category),description=COALESCE($4,description),venue=COALESCE($5,venue),city=COALESCE($6,city),date_display=COALESCE($7,date_display),capacity=COALESCE($8,capacity),is_paid=COALESCE($9,is_paid),price_ghs=COALESCE($10,price_ghs),banner_url=COALESCE($11,banner_url),status=COALESCE($12,status),highlights=COALESCE($13,highlights),start_date=COALESCE($14,start_date),end_date=COALESCE($15,end_date),volunteer_fee_enabled=COALESCE($16,volunteer_fee_enabled),volunteer_fee_ghs=COALESCE($17,volunteer_fee_ghs),type=COALESCE($19,type),registration_enabled=COALESCE($20,registration_enabled),volunteer_enabled=COALESCE($21,volunteer_enabled),pricing_tiers=COALESCE($22::jsonb,pricing_tiers) WHERE id=$18 RETURNING *`,
+      [title,slug,d.category,d.description,d.venue,d.city,d.date_display,d.capacity,isPaid,d.price_ghs,d.banner_url,d.status,d.highlights ? JSON.stringify(d.highlights) : null,d.start_date,d.end_date,volunteerFeeEnabled,volunteerFee,id,type,registrationEnabled,volunteerEnabled,pricingTiers === null ? null : JSON.stringify(pricingTiers)]);
     if (!rows.length) return res.status(404).json({ error: 'Program not found' });
     res.json(rows[0]);
   } catch (error) { next(error); }
@@ -1797,8 +1825,8 @@ app.post('/api/admin/programs/:id/duplicate', requireAdmin, requireRoles('SUPER_
     const slug = await uniqueProgramSlug(title);
     const { rows } = await pool.query<ProgramRecord>(`
       INSERT INTO programs
-        (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,volunteer_fee_enabled,volunteer_fee_ghs,registration_enabled,volunteer_enabled,banner_url,highlights,status)
-      SELECT $2::varchar,$3::varchar,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,
+        (title,slug,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,pricing_tiers,volunteer_fee_enabled,volunteer_fee_ghs,registration_enabled,volunteer_enabled,banner_url,highlights,status)
+      SELECT $2::varchar,$3::varchar,type,category,description,venue,city,date_display,start_date,end_date,capacity,is_paid,price_ghs,pricing_tiers,
         CASE WHEN type='MASTERCLASS' THEN false ELSE volunteer_fee_enabled END,
         CASE WHEN type='MASTERCLASS' THEN 0 ELSE volunteer_fee_ghs END,
         registration_enabled,
@@ -1830,7 +1858,7 @@ app.delete('/api/admin/programs/:id', requireAdmin, requireRoles('SUPER_ADMIN','
 
 app.patch('/api/admin/registrations/:id/approve-payment', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
-    const { rows } = await pool.query<RegistrationRecord & { title: string; date_display: string | null; venue: string | null }>(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=GREATEST(0,(SELECT price_ghs FROM programs WHERE id=registrations.program_id)-COALESCE(discount_amount_ghs,0)) WHERE id=$1 AND payment_status='PENDING_VERIFY' RETURNING registrations.*,(SELECT title FROM programs WHERE id=registrations.program_id) AS title,(SELECT date_display FROM programs WHERE id=registrations.program_id) AS date_display,(SELECT venue FROM programs WHERE id=registrations.program_id) AS venue`, [req.params.id]);
+    const { rows } = await pool.query<RegistrationRecord & { title: string; date_display: string | null; venue: string | null }>(`UPDATE registrations SET payment_status='PAID',amount_paid_ghs=GREATEST(0,COALESCE(tier_price_ghs,(SELECT price_ghs FROM programs WHERE id=registrations.program_id))-COALESCE(discount_amount_ghs,0)) WHERE id=$1 AND payment_status='PENDING_VERIFY' RETURNING registrations.*,(SELECT title FROM programs WHERE id=registrations.program_id) AS title,(SELECT date_display FROM programs WHERE id=registrations.program_id) AS date_display,(SELECT venue FROM programs WHERE id=registrations.program_id) AS venue`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Pending verification not found' });
     const settings = await loadPageSettings();
     const values = { name: rows[0].full_name, ticket_code: rows[0].ticket_code, program: rows[0].title, date: rows[0].date_display, venue: rows[0].venue };
@@ -2052,12 +2080,12 @@ app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADM
     if (req.query.payment_status) { params.push(req.query.payment_status); conditions.push(`r.payment_status=$${params.length}`); }
     if (req.query.program_type) { params.push(req.query.program_type); conditions.push(`p.type=$${params.length}`); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
+    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.tier_name,r.tier_price_ghs,r.tier_benefits,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
     res.setHeader('Content-Type','text/csv');
     res.setHeader('Content-Disposition','attachment; filename="delegates.csv"');
     const escape = (v: unknown): string => `"${String(v ?? '').replaceAll('"','""')}"`;
-    res.write(['Ticket','Name','Email','Phone','Institution','Payment','Amount','Checked In','Created','Program','Custom Answers'].join(',') + '\n');
-    for (const r of rows) res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.amount_paid_ghs,r.checked_in,r.created_at,r.title,JSON.stringify(r.custom_answers || {})].map(escape).join(',') + '\n');
+    res.write(['Ticket','Name','Email','Phone','Institution','Payment','Tier','Tier Price','Tier Benefits','Amount','Checked In','Created','Program','Custom Answers'].join(',') + '\n');
+    for (const r of rows) res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.tier_name,r.tier_price_ghs,JSON.stringify(r.tier_benefits || []),r.amount_paid_ghs,r.checked_in,r.created_at,r.title,JSON.stringify(r.custom_answers || {})].map(escape).join(',') + '\n');
     res.end();
   } catch (error) { next(error); }
 });

@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import type { Program } from '../types';
-import { directionsUrl, googleCalendarUrl, programTypeLabel } from './program-utils';
+import { directionsUrl, googleCalendarUrl, programStartingPriceLabel, programTypeLabel } from './program-utils';
 
 export function ProgramCard({
   program,
@@ -52,7 +52,7 @@ export function ProgramCard({
         <div className="mt-5">
           <div className="mb-2 flex justify-between text-xs font-bold">
             <span>{registered === null ? 'Seat count unavailable' : `${registered} of ${capacity} seats taken`}</span>
-            <span className={program.is_paid ? 'text-amber-600' : 'text-emerald-700'}>{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</span>
+            <span className={program.is_paid || program.pricing_tiers?.some(tier => Number(tier.price_ghs) > 0) ? 'text-amber-600' : 'text-emerald-700'}>{programStartingPriceLabel(program)}</span>
           </div>
           {registered !== null && (
             <div

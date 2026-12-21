@@ -2,13 +2,14 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ImagePicker } from '../components/ImagePicker';
 import { api, errorMessage } from '../lib/api';
-import type { PageSettings, Program } from '../types';
+import type { PageSettings, Program, ProgramPricingTier } from '../types';
 import { programTypeLabel } from '../public/program-utils';
 
 export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refresh: () => void }) {
   const [open, setOpen] = useState<boolean>(false);
   const [editing, setEditing] = useState<Program | null>(null);
   const [programType, setProgramType] = useState<Program['type']>('SUMMIT');
+  const [pricingTiers, setPricingTiers] = useState<ProgramPricingTier[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
@@ -16,6 +17,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
   const programData = (form: FormData) => {
     const formType = form.get('type');
     const type: Program['type'] = formType === 'MASTERCLASS' || formType === 'OTHER' ? formType : 'SUMMIT';
+    const tiers = JSON.parse(String(form.get('pricing_tiers') || '[]')) as ProgramPricingTier[];
     return {
       title: String(form.get('title') ?? ''),
       type,
@@ -27,12 +29,13 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
       end_date: form.get('end_date') ? new Date(String(form.get('end_date'))).toISOString() : null,
       capacity: Number(form.get('capacity')),
       price_ghs: Number(form.get('price_ghs') || 0),
+      pricing_tiers: tiers,
       registration_enabled: form.has('registration_enabled'),
       volunteer_enabled: type !== 'MASTERCLASS' && form.has('volunteer_enabled'),
       volunteer_fee_enabled: type !== 'MASTERCLASS' && form.has('volunteer_fee_enabled'),
       volunteer_fee_ghs: type !== 'MASTERCLASS' ? Number(form.get('volunteer_fee_ghs') || 0) : 0,
       status: form.get('status') === 'DRAFT' || form.get('status') === 'CLOSED' ? form.get('status') : 'OPEN',
-      is_paid: form.get('is_paid') === 'on',
+      is_paid: form.has('is_paid') || tiers.some(tier => Number(tier.price_ghs) > 0),
       description: String(form.get('description') ?? ''),
       banner_url: String(form.get('banner_url') ?? ''),
       highlights: String(form.get('highlights') ?? '').split('\n').filter(Boolean)
@@ -83,7 +86,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
   );
   return (
     <div className="mt-5">
-      <button onClick={() => { setEditing(null); setProgramType('SUMMIT'); setOpen(!open); setError(''); }} className="btn btn-primary">{open && !editing ? 'Close Form' : 'Publish New Program'}</button>
+      <button onClick={() => { setEditing(null); setPricingTiers([]); setProgramType('SUMMIT'); setOpen(!open); setError(''); }} className="btn btn-primary">{open && !editing ? 'Close Form' : 'Publish New Program'}</button>
       <input className="input mt-4" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search programs" />
       {error && <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</div>}
       {open && (
@@ -98,10 +101,46 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
           <input className="input" name="date_display" defaultValue={editing?.date_display || ''} placeholder="Date display (e.g. 12 August 2027)" /><input className="input" name="capacity" type="number" defaultValue={editing?.capacity} placeholder="Capacity" required />
           <label className="grid gap-1 text-sm font-bold">Start date &amp; time<input className="input" name="start_date" type="datetime-local" defaultValue={editing?.start_date?.slice(0,16)} /></label>
           <label className="grid gap-1 text-sm font-bold">End date &amp; time<input className="input" name="end_date" type="datetime-local" defaultValue={editing?.end_date?.slice(0,16)} /></label>
-          <input className="input" name="price_ghs" type="number" step=".01" defaultValue={editing?.price_ghs} placeholder="Price GHS" />
+          <label className="grid gap-1 text-sm font-bold">Legacy single price (GHS, used when no tiers are configured)<input className="input" name="price_ghs" type="number" min="0" step=".01" defaultValue={editing?.price_ghs} /></label>
+          <section className="grid gap-3 md:col-span-2" aria-label="Registration pricing tiers">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold">Registration tiers</h3>
+                <p className="text-sm text-slate-500">Add paid and free options. Applicants choose one tier and see its benefits.</p>
+                <p className="text-xs text-slate-500">When converting a paid program, its current price is retained as a Standard tier on the first add.</p>
+              </div>
+              <button type="button" className="btn btn-outline py-2" onClick={() => setPricingTiers(current => {
+                const newTier: ProgramPricingTier = { id: crypto.randomUUID(), name: '', price_ghs: 0, benefits: [] };
+                if (current.length || !editing?.is_paid || Number(editing.price_ghs) <= 0) return [...current, newTier];
+                return [
+                  { id: crypto.randomUUID(), name: 'Standard', price_ghs: editing.price_ghs, benefits: [] },
+                  newTier
+                ];
+              })}>Add tier</button>
+            </div>
+            <input type="hidden" name="pricing_tiers" value={JSON.stringify(pricingTiers)} />
+            {pricingTiers.map((tier, index) => (
+              <div key={tier.id} className="grid gap-3 rounded-xl border border-slate-200 p-4 md:grid-cols-2">
+                <label className="grid gap-1 text-sm font-bold">
+                  Tier name
+                  <input className="input" value={tier.name} maxLength={100} placeholder="e.g. Standard" required onChange={event => setPricingTiers(current => current.map(item => item.id === tier.id ? { ...item, name: event.target.value } : item))} />
+                </label>
+                <label className="grid gap-1 text-sm font-bold">
+                  Price (GHS)
+                  <input className="input" type="number" min="0" step=".01" value={tier.price_ghs} required onChange={event => setPricingTiers(current => current.map(item => item.id === tier.id ? { ...item, price_ghs: event.target.value } : item))} />
+                  <span className="font-normal text-slate-500">Enter 0 for a free tier.</span>
+                </label>
+                <label className="grid gap-1 text-sm font-bold md:col-span-2">
+                  Benefits (one per line)
+                  <textarea className="input" rows={3} value={tier.benefits.join('\n')} placeholder={'Event access\nCertificate'} onChange={event => setPricingTiers(current => current.map(item => item.id === tier.id ? { ...item, benefits: event.target.value.split('\n').map(benefit => benefit.trim()).filter(Boolean) } : item))} />
+                </label>
+                <button type="button" className="btn btn-outline py-2 text-red-700 md:col-span-2 md:justify-self-end" aria-label={`Remove ${tier.name || `tier ${index + 1}`}`} onClick={() => setPricingTiers(current => current.filter(item => item.id !== tier.id))}>Remove tier</button>
+              </div>
+            ))}
+          </section>
           <div className="md:col-span-2"><ImagePicker name="banner_url" label="Program banner" defaultValue={editing?.banner_url || ''} required /></div>
           <select className="input" name="status" defaultValue={editing?.status}><option>OPEN</option><option>CLOSED</option><option>DRAFT</option></select>
-          <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program</label>
+          <label className="flex items-center gap-2 p-2"><input type="checkbox" name="is_paid" defaultChecked={editing?.is_paid}/> Paid program (automatically enabled by paid tiers)</label>
           <label className="flex items-center gap-2 p-2 md:col-span-2">
             <input type="checkbox" name="registration_enabled" defaultChecked={editing?.registration_enabled !== false} />
             Enable {programType === 'MASTERCLASS' ? 'Apply' : 'Register'} button
@@ -121,7 +160,7 @@ export function ProgramAdmin({ programs, refresh }: { programs: Program[]; refre
           <button className="btn btn-primary md:col-span-2" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save Changes' : 'Publish Program'}</button>
         </form>
       )}
-      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div><div className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Volunteer applications: Not available' : `Volunteer fee: ${program.volunteer_fee_enabled ? `GHS ${Number(program.volunteer_fee_ghs || 0).toFixed(2)}` : 'None'}`}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{programTypeLabel(program)}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setProgramType(program.type); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
+      <div className="mt-5 grid gap-3">{visiblePrograms.map(program => <div key={program.id} className="card flex flex-wrap items-center justify-between gap-3 p-4"><div><b>{program.title}</b><div className="text-sm text-slate-500">{program.venue} • {program.capacity} seats • {program.status}</div><div className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Volunteer applications: Not available' : `Volunteer fee: ${program.volunteer_fee_enabled ? `GHS ${Number(program.volunteer_fee_ghs || 0).toFixed(2)}` : 'None'}`}</div></div><div className="flex items-center gap-2"><span className="badge bg-emerald-100 text-emerald-700">{programTypeLabel(program)}</span><button className="btn btn-outline py-2" onClick={() => void duplicate(program)}>Duplicate</button><button className="btn btn-outline py-2" onClick={() => { setEditing(program); setPricingTiers(program.pricing_tiers || []); setProgramType(program.type); setOpen(true); setError(''); }}>Edit</button><button className="btn btn-outline py-2 text-red-700" onClick={() => void remove(program)}>Delete</button></div></div>)}</div>
     </div>
   );
 }

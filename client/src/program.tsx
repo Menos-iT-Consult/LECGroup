@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import { directionsUrl, Footer, googleCalendarUrl, Header, PublicPageContentBlocks } from './App';
 import type { ContentSpeaker, PageSettings, Program, ProgramAgendaItem, PublicPageContent, Registration } from './types';
-import { programTypeLabel } from './public/program-utils';
+import { programStartingPriceLabel, programTypeLabel } from './public/program-utils';
 import './styles.css';
 
 const api = async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
@@ -74,7 +74,9 @@ function updateProgramMetadata(program: Program) {
     return;
   }
 
-  const price = Number(program.price_ghs);
+  const price = program.pricing_tiers?.length
+    ? Math.min(...program.pricing_tiers.map(tier => Number(tier.price_ghs)))
+    : Number(program.price_ghs);
   const eventData = {
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -101,7 +103,7 @@ function updateProgramMetadata(program: Program) {
     },
     offers: Number.isFinite(price) ? {
       '@type': 'Offer',
-      price: program.is_paid ? price : 0,
+      price: program.is_paid || (program.pricing_tiers?.length ?? 0) > 0 ? price : 0,
       priceCurrency: 'GHS',
       availability: program.remaining_seats === 0
         ? 'https://schema.org/SoldOut'
@@ -242,7 +244,7 @@ function ProgramDetail() {
           </div>
           <aside className="card h-fit p-6">
             <p className="text-sm text-slate-500">{program.type === 'MASTERCLASS' ? 'Application' : 'Registration'}</p>
-            <div className="mt-2 text-3xl font-black text-emerald-950">{program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE'}</div>
+            <div className="mt-2 text-3xl font-black text-emerald-950">{programStartingPriceLabel(program)}</div>
             {program.registration_enabled !== false && (
               <>
                 <p className="mt-3 text-sm text-slate-600">{Number(program.remaining_seats || 0)} seats remaining</p>

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS programs (
   capacity INTEGER NOT NULL DEFAULT 0,
   is_paid BOOLEAN NOT NULL DEFAULT false,
   price_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  pricing_tiers JSONB NOT NULL DEFAULT '[]'::jsonb,
   volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
   volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
   registration_enabled BOOLEAN NOT NULL DEFAULT true,
@@ -53,7 +54,8 @@ ALTER TABLE programs
   ADD COLUMN IF NOT EXISTS volunteer_fee_enabled BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS volunteer_fee_ghs NUMERIC(10,2) NOT NULL DEFAULT 0.00,
   ADD COLUMN IF NOT EXISTS registration_enabled BOOLEAN NOT NULL DEFAULT true,
-  ADD COLUMN IF NOT EXISTS volunteer_enabled BOOLEAN NOT NULL DEFAULT true;
+  ADD COLUMN IF NOT EXISTS volunteer_enabled BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS pricing_tiers JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 UPDATE programs
 SET volunteer_fee_enabled = false, volunteer_fee_ghs = 0, volunteer_enabled = false
@@ -116,6 +118,10 @@ CREATE TABLE IF NOT EXISTS registrations (
 ALTER TABLE registrations
   ADD COLUMN IF NOT EXISTS promo_code VARCHAR,
   ADD COLUMN IF NOT EXISTS discount_amount_ghs NUMERIC(10,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS tier_id VARCHAR,
+  ADD COLUMN IF NOT EXISTS tier_name VARCHAR,
+  ADD COLUMN IF NOT EXISTS tier_price_ghs NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS tier_benefits JSONB,
   ADD COLUMN IF NOT EXISTS refund_status VARCHAR NOT NULL DEFAULT 'NONE',
   ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS waiting_list BOOLEAN NOT NULL DEFAULT false,

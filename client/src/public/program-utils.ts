@@ -6,6 +6,17 @@ export function programTypeLabel(program: Pick<Program, 'type' | 'category'>): s
   return program.category?.trim() || 'Other';
 }
 
+export function programStartingPriceLabel(program: Program): string {
+  const tiers = program.pricing_tiers || [];
+  if (tiers.length) {
+    const startingPrice = Math.min(...tiers.map(tier => Number(tier.price_ghs)));
+    return startingPrice === 0
+      ? 'From FREE'
+      : `From GHS ${startingPrice.toFixed(2)}`;
+  }
+  return program.is_paid ? `GHS ${Number(program.price_ghs).toFixed(2)}` : 'FREE';
+}
+
 export function googleCalendarUrl(program: Program): string | null {
   if (!program.start_date) return null;
   const start = new Date(program.start_date);

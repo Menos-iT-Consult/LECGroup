@@ -15,6 +15,7 @@ export interface ProgramRecord extends QueryResultRow {
   capacity: number;
   is_paid: boolean;
   price_ghs: string;
+  pricing_tiers: Array<{ id: string; name: string; price_ghs: string; benefits: string[] }>;
   volunteer_fee_enabled: boolean;
   volunteer_fee_ghs: string;
   registration_enabled: boolean;
@@ -37,6 +38,11 @@ export interface RegistrationRecord extends QueryResultRow {
   momo_reference_id: string | null;
   payer_momo_number: string | null;
   amount_paid_ghs: string;
+  discount_amount_ghs: string;
+  tier_id: string | null;
+  tier_name: string | null;
+  tier_price_ghs: string | null;
+  tier_benefits: string[] | null;
   checked_in: boolean;
   checked_in_at: Date | null;
   created_at: Date;

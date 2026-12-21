@@ -3,6 +3,13 @@ export type ProgramStatus = 'OPEN' | 'CLOSED' | 'DRAFT';
 export type PaymentMethod = 'FREE' | 'MOMO_API' | 'MOMO_FALLBACK';
 export type PaymentStatus = 'FREE' | 'PENDING_API' | 'PENDING_VERIFY' | 'PAID' | 'FAILED';
 
+export interface ProgramPricingTier {
+  id: string;
+  name: string;
+  price_ghs: number | string;
+  benefits: string[];
+}
+
 export interface Program {
   id: string;
   title: string;
@@ -16,6 +23,7 @@ export interface Program {
   capacity: number;
   is_paid: boolean;
   price_ghs: number | string;
+  pricing_tiers?: ProgramPricingTier[];
   volunteer_fee_enabled?: boolean;
   volunteer_fee_ghs?: number | string;
   registration_enabled?: boolean;
@@ -151,6 +159,10 @@ export interface Registration {
   payment_status: PaymentStatus;
   momo_reference_id: string | null;
   amount_paid_ghs: number | string;
+  tier_id?: string | null;
+  tier_name?: string | null;
+  tier_price_ghs?: number | string | null;
+  tier_benefits?: string[] | null;
   checked_in: boolean;
   communications_opt_in?: boolean;
   checked_in_at?: string | null;

@@ -23,6 +23,13 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
   const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
   const [formQuestionsError, setFormQuestionsError] = useState<string>('');
   const [formQuestionsLoading, setFormQuestionsLoading] = useState<boolean>(true);
+  const [selectedTierId, setSelectedTierId] = useState<string>('');
+  const pricingTiers = program.pricing_tiers || [];
+  const selectedTier = pricingTiers.find(tier => tier.id === selectedTierId);
+  const selectedTierPrice = selectedTier ? Number(selectedTier.price_ghs) : Number(program.price_ghs);
+  const requiresPayment = pricingTiers.length
+    ? Boolean(selectedTier && selectedTierPrice > 0)
+    : program.is_paid;
 
   useEffect(() => {
     setFormQuestionsLoading(true);
@@ -62,8 +69,9 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
       communications_opt_in: true,
       institution: String(form.get('institution') ?? ''),
       level_or_role: String(form.get('level_or_role') ?? ''),
-      promo_code: promoCode,
-      payment_method: program.is_paid ? method : 'FREE',
+      promo_code: requiresPayment ? promoCode : '',
+      tier_id: selectedTier?.id,
+      payment_method: requiresPayment ? method : 'FREE',
       custom_answers: collectCustomAnswers(form, formQuestions),
       ...(method === 'MOMO_FALLBACK' ? { momo_transaction_id: transactionId } : {})
     };
@@ -102,10 +110,44 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
               <input className="input" name="full_name" placeholder="Full name" required />
               <input className="input" name="phone" placeholder="MoMo / phone number" required />
               <input className="input" name="email" type="email" placeholder="Email address" required />
+              {pricingTiers.length > 0 && (
+                <fieldset className="grid gap-3">
+                  <legend className="text-sm font-bold">Choose your registration tier</legend>
+                  {pricingTiers.map(tier => {
+                    const selected = selectedTierId === tier.id;
+                    const price = Number(tier.price_ghs);
+                    return (
+                      <label key={tier.id} className={`tier-choice-card ${selected ? 'tier-choice-card-selected' : ''}`}>
+                        <span className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            name="tier_id"
+                            value={tier.id}
+                            required
+                            checked={selected}
+                            onChange={() => setSelectedTierId(tier.id)}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-baseline justify-between gap-2">
+                              <span className="font-bold">{tier.name}</span>
+                              <span className="font-black text-emerald-900">{price === 0 ? 'FREE' : `GHS ${price.toFixed(2)}`}</span>
+                            </span>
+                            {tier.benefits.length > 0 && (
+                              <ul className="mt-2 grid gap-1 text-sm font-normal text-slate-600">
+                                {tier.benefits.map((benefit, index) => <li key={`${tier.id}-${index}`}>• {benefit}</li>)}
+                              </ul>
+                            )}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
               {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{isMasterclass ? 'Masterclass application questions' : 'Registration questions'} could not be loaded: {formQuestionsError}</div>}
               <CustomQuestionFields fields={formQuestions} />
-              {program.is_paid && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
-              {program.is_paid && (
+              {(pricingTiers.some(tier => Number(tier.price_ghs) > 0) || (!pricingTiers.length && program.is_paid)) && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
+              {requiresPayment && (
                 <>
                   <p className="mt-2 text-sm font-bold">Choose payment method</p>
                   <div className="grid grid-cols-2 gap-2">
@@ -118,17 +160,17 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                   </div>
                 </>
               )}
-              {program.is_paid && method === 'MOMO_FALLBACK' && (
+              {requiresPayment && method === 'MOMO_FALLBACK' && (
                 <div className="rounded-xl bg-amber-50 p-4 text-sm">
                   <b>{settings.fallback_account_name || 'Success Africa / LEC Group'}</b>
                   <div className="mt-2 text-2xl font-black">{momoNumber}</div>
-                  <div>Amount: <b>GHS {Number(program.price_ghs).toFixed(2)}</b></div>
+                  <div>Amount: <b>GHS {selectedTierPrice.toFixed(2)}</b></div>
                   <MomoCopyButton number={momoNumber} className="mt-3 py-2" />
                   <input className="input mt-3" value={transactionId} onChange={event => setTransactionId(event.target.value)} placeholder="MoMo Transaction ID" required />
                 </div>
               )}
               {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
-              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : isMasterclass ? 'Continue to Application' : 'Continue to Registration'} <ArrowRight size={16}/></button>
+              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError) || (pricingTiers.length > 0 && !selectedTier)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : isMasterclass ? 'Continue to Application' : 'Continue to Registration'} <ArrowRight size={16}/></button>
             </form>
           )}
           {step === 2 && (
@@ -146,6 +188,7 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                 ? ['FREE','PAID'].includes(registration.payment_status) ? 'Application Confirmed' : 'Application Received'
                 : ['FREE','PAID'].includes(registration.payment_status) ? 'Registration Confirmed' : 'Pending Verification'}</h3>
               <p className="mt-1 text-sm text-slate-500">{program.title}</p>
+              {registration.tier_name && <p className="mt-2 text-sm font-bold text-emerald-900">Selected tier: {registration.tier_name}</p>}
               <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
               <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>
               <div className="mt-5 flex flex-wrap justify-center gap-3">
