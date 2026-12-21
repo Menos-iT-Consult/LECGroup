@@ -14,7 +14,9 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
   const formKey = isMasterclass ? 'masterclass' : 'registration';
   const momoNumber = settings.fallback_number || '024 504 0255';
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [method, setMethod] = useState<'MOMO_API' | 'MOMO_FALLBACK'>('MOMO_API');
+  const [method, setMethod] = useState<'MOMO_API' | 'MOMO_FALLBACK'>(
+    settings.momo_api_enabled === false ? 'MOMO_FALLBACK' : 'MOMO_API'
+  );
   const [transactionId, setTransactionId] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -27,6 +29,9 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
   const pricingTiers = program.pricing_tiers || [];
   const selectedTier = pricingTiers.find(tier => tier.id === selectedTierId);
   const selectedTierPrice = selectedTier ? Number(selectedTier.price_ghs) : Number(program.price_ghs);
+  const instantPaymentEnabled = settings.momo_api_enabled !== false;
+  const manualPaymentEnabled = settings.fallback_enabled !== false;
+  const selectedPaymentMethodEnabled = method === 'MOMO_API' ? instantPaymentEnabled : manualPaymentEnabled;
   const requiresPayment = pricingTiers.length
     ? Boolean(selectedTier && selectedTierPrice > 0)
     : program.is_paid;
@@ -58,8 +63,16 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setBusy(true);
     setError('');
+    if (requiresPayment && !selectedPaymentMethodEnabled) {
+      setError('The selected payment method is currently unavailable.');
+      return;
+    }
+    if (requiresPayment && method === 'MOMO_FALLBACK' && !transactionId.trim()) {
+      setError('Enter the MoMo Transaction ID before continuing.');
+      return;
+    }
+    setBusy(true);
     const form = new FormData(event.currentTarget);
     const body = {
       program_id: program.id,
@@ -151,14 +164,19 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                 <>
                   <p className="mt-2 text-sm font-bold">Choose payment method</p>
                   <div className="grid grid-cols-2 gap-2">
-                    {settings.momo_api_enabled !== false && (
+                    {instantPaymentEnabled && (
                       <button type="button" onClick={() => setMethod('MOMO_API')} className={`rounded-xl border p-3 text-left ${method === 'MOMO_API' ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}`}><b>Instant MoMo</b><div className="text-xs">STK Push prompt</div></button>
                     )}
-                    {settings.fallback_enabled !== false && (
+                    {manualPaymentEnabled && (
                       <button type="button" onClick={() => setMethod('MOMO_FALLBACK')} className={`rounded-xl border p-3 text-left ${method === 'MOMO_FALLBACK' ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}`}><b>Official Number</b><div className="text-xs">Manual transfer</div></button>
                     )}
                   </div>
                 </>
+              )}
+              {requiresPayment && !instantPaymentEnabled && !manualPaymentEnabled && (
+                <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">
+                  Registration payment is temporarily unavailable. Please try again later.
+                </p>
               )}
               {requiresPayment && method === 'MOMO_FALLBACK' && (
                 <div className="rounded-xl bg-amber-50 p-4 text-sm">
@@ -170,7 +188,7 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                 </div>
               )}
               {error && <div className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
-              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError) || (pricingTiers.length > 0 && !selectedTier)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : isMasterclass ? 'Continue to Application' : 'Continue to Registration'} <ArrowRight size={16}/></button>
+              <button disabled={busy || formQuestionsLoading || Boolean(formQuestionsError) || (pricingTiers.length > 0 && !selectedTier) || (requiresPayment && !selectedPaymentMethodEnabled)} className="btn btn-primary">{busy ? 'Processing...' : formQuestionsLoading ? 'Loading form...' : isMasterclass ? 'Continue to Application' : 'Continue to Registration'} <ArrowRight size={16}/></button>
             </form>
           )}
           {step === 2 && (
@@ -178,7 +196,7 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
               <div className="mx-auto h-14 w-14 animate-spin rounded-full border-4 border-emerald-100 border-t-emerald-700" />
               <h3 className="mt-5 text-xl font-black">Waiting for MoMo PIN approval...</h3>
               <p className="mt-2 text-sm text-slate-500">Do not close this window.</p>
-              <button onClick={() => setStep(1)} className="btn btn-outline mt-5">Switch to Official Number</button>
+              <button onClick={() => { setMethod('MOMO_FALLBACK'); setStep(1); }} className="btn btn-outline mt-5">Switch to Official Number</button>
             </div>
           )}
           {step === 3 && registration && (

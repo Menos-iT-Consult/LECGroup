@@ -963,7 +963,7 @@ const registrationSchema = z.object({
   institution: z.string().optional(),
   level_or_role: z.string().optional(),
   payment_method: z.enum(['FREE', 'MOMO_API', 'MOMO_FALLBACK']).optional(),
-  momo_transaction_id: z.string().optional(),
+  momo_transaction_id: z.string().trim().min(1).max(200).optional(),
   promo_code: z.string().optional(),
   tier_id: z.string().uuid().optional(),
   custom_answers: z.record(z.string(), z.unknown()).optional()
@@ -1012,9 +1012,14 @@ app.post('/api/registrations', async (req, res, next) => {
 
     if (requiresPayment) {
       paymentMethod = data.payment_method || 'MOMO_FALLBACK';
+      const { rows: settingsRows } = await pool.query<{ momo_api_enabled: boolean; fallback_enabled: boolean }>(
+        'SELECT momo_api_enabled,fallback_enabled FROM platform_settings WHERE id=1'
+      );
       if (paymentMethod === 'MOMO_API') {
+        if (!settingsRows[0]?.momo_api_enabled) return res.status(400).json({ error: 'Instant MoMo is currently unavailable' });
         paymentStatus = 'PENDING_API';
       } else if (paymentMethod === 'MOMO_FALLBACK') {
+        if (!settingsRows[0]?.fallback_enabled) return res.status(400).json({ error: 'Manual transfer is currently unavailable' });
         if (!data.momo_transaction_id) return res.status(400).json({ error: 'MoMo Transaction ID is required for fallback payment' });
         paymentStatus = 'PENDING_VERIFY';
         momoReferenceId = data.momo_transaction_id;
@@ -1055,8 +1060,6 @@ app.post('/api/registrations', async (req, res, next) => {
     } else if (paymentStatus === 'PENDING_VERIFY') {
       await sendTrackedSms(phone, `Your transfer for ${program.title} is received. Ticket: ${ticketCodeValue}. Verification is pending.`, 'payment_pending_verification', program.id, registration.id);
     } else if (paymentStatus === 'PENDING_API') {
-      const settings = await pool.query<{ momo_api_enabled: boolean }>('SELECT momo_api_enabled FROM platform_settings WHERE id=1');
-      if (!settings.rows[0].momo_api_enabled) return res.status(400).json({ error: 'Instant MoMo is currently unavailable' });
       const referenceId = await requestToPay({ phone, amount: chargeAmount, externalId: registration.id });
       await pool.query('UPDATE registrations SET momo_reference_id=$1,payer_momo_number=$2 WHERE id=$3', [referenceId,phone,registration.id]);
       registration.momo_reference_id = referenceId;
