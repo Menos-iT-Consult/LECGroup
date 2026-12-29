@@ -212,27 +212,35 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                   MoMo reference: <span className="font-bold text-slate-900">{registration.momo_reference_id}</span>
                 </p>
               )}
-              <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
-              <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>
-              <div className="mt-5 flex flex-wrap justify-center gap-3">
-                <button onClick={() => window.print()} className="btn btn-primary"><Download size={16}/> Print Pass</button>
-                <button onClick={() => {
-                  const pdf = new jsPDF({ unit: 'pt', format: 'a5' });
-                  pdf.setFillColor(18,55,42);
-                  pdf.rect(0,0,420,595,'F');
-                  pdf.setTextColor(242,201,76);
-                  pdf.setFont('helvetica','bold');
-                  pdf.setFontSize(24);
-                  pdf.text('SUCCESS AFRICA',210,80,{align:'center'});
-                  pdf.setTextColor(255,255,255);
-                  pdf.setFontSize(18);
-                  pdf.text(program.title,210,130,{align:'center',maxWidth:340});
-                  pdf.text(registration.full_name,210,220,{align:'center',maxWidth:340});
-                  pdf.setFontSize(14);
-                  pdf.text(`TICKET ${registration.ticket_code}`,210,270,{align:'center'});
-                  pdf.save(`${registration.ticket_code}.pdf`);
-                }} className="btn btn-gold"><Download size={16}/> Download PDF</button>
-              </div>
+              {['FREE','PAID'].includes(registration.payment_status) ? (
+                <>
+                  <div className="mx-auto my-5 w-fit rounded-2xl border-8 border-white bg-white shadow"><QRCodeSVG value={registration.ticket_code} size={170} /></div>
+                  <div className="text-xl font-black tracking-wider">{registration.ticket_code}</div>
+                  <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    <button onClick={() => window.print()} className="btn btn-primary"><Download size={16}/> Print Pass</button>
+                    <button onClick={() => {
+                      const pdf = new jsPDF({ unit: 'pt', format: 'a5' });
+                      pdf.setFillColor(18,55,42);
+                      pdf.rect(0,0,420,595,'F');
+                      pdf.setTextColor(242,201,76);
+                      pdf.setFont('helvetica','bold');
+                      pdf.setFontSize(24);
+                      pdf.text('SUCCESS AFRICA',210,80,{align:'center'});
+                      pdf.setTextColor(255,255,255);
+                      pdf.setFontSize(18);
+                      pdf.text(program.title,210,130,{align:'center',maxWidth:340});
+                      pdf.text(registration.full_name,210,220,{align:'center',maxWidth:340});
+                      pdf.setFontSize(14);
+                      pdf.text(`TICKET ${registration.ticket_code}`,210,270,{align:'center'});
+                      pdf.save(`${registration.ticket_code}.pdf`);
+                    }} className="btn btn-gold"><Download size={16}/> Download PDF</button>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+                  Your payment is pending approval. Your QR pass will be available after approval.
+                </p>
+              )}
               <a href={`/program/?slug=${encodeURIComponent(program.slug)}`} className="btn btn-outline mt-5 w-full">Back to program</a>
             </div>
           )}
