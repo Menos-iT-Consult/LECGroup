@@ -2199,11 +2199,11 @@ app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADM
     }
     const customQuestionHeaders = Array.from(customQuestions.values());
     const customQuestionIds = Array.from(customQuestions.keys());
-    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.momo_reference_id,r.tier_name,r.tier_price_ghs,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
+    const { rows } = await pool.query(`SELECT r.ticket_code,r.full_name,r.email,r.phone,COALESCE(r.institution,r.custom_answers->>'institution') AS institution,r.custom_answers,r.payment_status,r.amount_paid_ghs,r.momo_reference_id,r.tier_name,r.tier_price_ghs,r.promo_code,r.discount_amount_ghs,r.checked_in,r.created_at,p.title FROM registrations r JOIN programs p ON p.id=r.program_id ${where} ORDER BY r.created_at DESC`, params);
     res.setHeader('Content-Type','text/csv');
     res.setHeader('Content-Disposition','attachment; filename="delegates.csv"');
     const escape = (v: unknown): string => `"${String(v ?? '').replaceAll('"','""')}"`;
-    const headers = ['Ticket','Name','Email','Phone','Institution','Payment','Tier','Tier Price','MoMo Reference','Amount','Checked In','Created','Program',...customQuestionHeaders];
+    const headers = ['Ticket','Name','Email','Phone','Institution','Payment','Tier','Tier Price','Promo Code','Discount Amount','MoMo Reference','Amount','Checked In','Created','Program',...customQuestionHeaders];
     res.write(headers.map(escape).join(',') + '\n');
     for (const r of rows) {
       const answers = r.custom_answers && typeof r.custom_answers === 'object' ? r.custom_answers as Record<string, unknown> : {};
@@ -2212,7 +2212,7 @@ app.get('/api/admin/registrations/export', requireAdmin, requireRoles('SUPER_ADM
         if (Array.isArray(value)) return value.join('; ');
         return value;
       });
-      res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.tier_name,r.tier_price_ghs,r.momo_reference_id,r.amount_paid_ghs,r.checked_in,r.created_at,r.title,...customAnswerValues].map(escape).join(',') + '\n');
+      res.write([r.ticket_code,r.full_name,r.email,r.phone,r.institution,r.payment_status,r.tier_name,r.tier_price_ghs,r.promo_code,r.discount_amount_ghs,r.momo_reference_id,r.amount_paid_ghs,r.checked_in,r.created_at,r.title,...customAnswerValues].map(escape).join(',') + '\n');
     }
     res.end();
   } catch (error) { next(error); }
