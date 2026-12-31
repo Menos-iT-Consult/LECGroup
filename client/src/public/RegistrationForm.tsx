@@ -22,6 +22,14 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
   const [error, setError] = useState<string>('');
   const [registration, setRegistration] = useState<Registration | null>(null);
   const [promoCode, setPromoCode] = useState<string>('');
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discount_type: 'PERCENTAGE' | 'AMOUNT';
+    discount_percent: number;
+    discount_amount: number;
+  } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoError, setPromoError] = useState('');
   const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
   const [formQuestionsError, setFormQuestionsError] = useState<string>('');
   const [formQuestionsLoading, setFormQuestionsLoading] = useState<boolean>(true);
@@ -32,9 +40,15 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
   const instantPaymentEnabled = settings.momo_api_enabled !== false;
   const manualPaymentEnabled = settings.fallback_enabled !== false;
   const selectedPaymentMethodEnabled = method === 'MOMO_API' ? instantPaymentEnabled : manualPaymentEnabled;
-  const requiresPayment = pricingTiers.length
+  const appliedDiscount = appliedPromo
+    ? appliedPromo.discount_type === 'AMOUNT'
+      ? Math.min(selectedTierPrice, Number(appliedPromo.discount_amount))
+      : Math.min(selectedTierPrice, selectedTierPrice * Number(appliedPromo.discount_percent) / 100)
+    : 0;
+  const discountedPrice = Math.max(0, selectedTierPrice - appliedDiscount);
+  const requiresPayment = (pricingTiers.length
     ? Boolean(selectedTier && selectedTierPrice > 0)
-    : program.is_paid;
+    : program.is_paid) && discountedPrice > 0;
 
   useEffect(() => {
     setFormQuestionsLoading(true);
@@ -45,6 +59,41 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
       .catch(error => setFormQuestionsError(errorMessage(error)))
       .finally(() => setFormQuestionsLoading(false));
   }, [formKey]);
+
+  useEffect(() => {
+    setAppliedPromo(null);
+    setPromoError('');
+  }, [selectedTierId]);
+
+  const applyPromo = async () => {
+    const code = promoCode.trim();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoError('');
+    try {
+      const promo = await api<{
+        code: string;
+        discount_type: 'PERCENTAGE' | 'AMOUNT';
+        discount_percent: number | string;
+        discount_amount: number | string;
+      }>('/api/promo-codes/validate', {
+        method: 'POST',
+        body: JSON.stringify({ code })
+      });
+      setAppliedPromo({
+        code: promo.code,
+        discount_type: promo.discount_type,
+        discount_percent: Number(promo.discount_percent),
+        discount_amount: Number(promo.discount_amount)
+      });
+      setPromoCode(promo.code);
+    } catch (promoLoadError: unknown) {
+      setAppliedPromo(null);
+      setPromoError(errorMessage(promoLoadError));
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   const poll = async (id: string): Promise<void> => {
     setStep(2);
@@ -82,7 +131,7 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
       communications_opt_in: true,
       institution: String(form.get('institution') ?? ''),
       level_or_role: String(form.get('level_or_role') ?? ''),
-      promo_code: requiresPayment ? promoCode : '',
+      promo_code: requiresPayment ? appliedPromo?.code || '' : '',
       tier_id: selectedTier?.id,
       payment_method: requiresPayment ? method : 'FREE',
       custom_answers: collectCustomAnswers(form, formQuestions),
@@ -159,7 +208,33 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
               )}
               {formQuestionsError && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{isMasterclass ? 'Masterclass application questions' : 'Registration questions'} could not be loaded: {formQuestionsError}</div>}
               <CustomQuestionFields fields={formQuestions} />
-              {(pricingTiers.some(tier => Number(tier.price_ghs) > 0) || (!pricingTiers.length && program.is_paid)) && <input className="input" value={promoCode} onChange={event => setPromoCode(event.target.value.toUpperCase())} placeholder="Promo code (optional)" />}
+              {(pricingTiers.some(tier => Number(tier.price_ghs) > 0) || (!pricingTiers.length && program.is_paid)) && (
+                <div className="grid gap-2">
+                  <div className="flex gap-2">
+                    <input
+                      className="input"
+                      value={promoCode}
+                      onChange={event => {
+                        setPromoCode(event.target.value.toUpperCase());
+                        setAppliedPromo(null);
+                        setPromoError('');
+                      }}
+                      placeholder="Promo code (optional)"
+                    />
+                    {promoCode.trim() && (
+                      <button type="button" className="btn btn-outline whitespace-nowrap" disabled={promoBusy} onClick={() => void applyPromo()}>
+                        {promoBusy ? 'Applying...' : 'Apply'}
+                      </button>
+                    )}
+                  </div>
+                  {promoError && <p className="text-sm text-red-700" role="alert">{promoError}</p>}
+                  {appliedPromo && (
+                    <p className="text-sm font-bold text-emerald-800">
+                      Promo applied: GHS {appliedDiscount.toFixed(2)} off. Final cost: GHS {discountedPrice.toFixed(2)}.
+                    </p>
+                  )}
+                </div>
+              )}
               {requiresPayment && (
                 <>
                   <p className="mt-2 text-sm font-bold">Choose payment method</p>
@@ -182,7 +257,7 @@ export function RegistrationForm({ program, settings }: { program: Program; sett
                 <div className="rounded-xl bg-amber-50 p-4 text-sm">
                   <b>{settings.fallback_account_name || 'Success Africa / LEC Group'}</b>
                   <div className="mt-2 text-2xl font-black">{momoNumber}</div>
-                  <div>Amount: <b>GHS {selectedTierPrice.toFixed(2)}</b></div>
+                  <div>Amount: <b>GHS {discountedPrice.toFixed(2)}</b></div>
                   <MomoCopyButton number={momoNumber} className="mt-3 py-2" />
                   <input className="input mt-3" value={transactionId} onChange={event => setTransactionId(event.target.value)} placeholder="MoMo Transaction ID" required />
                 </div>

@@ -53,6 +53,7 @@ export function RefundAdmin() {
 
 export function PromoAdmin() {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [discountType, setDiscountType] = useState<'PERCENTAGE' | 'AMOUNT'>('PERCENTAGE');
   const refresh = () => api<Array<Record<string, unknown>>>('/api/admin/promo-codes').then(setRows).catch(console.error);
   useEffect(() => { void refresh(); }, []);
   return (
@@ -65,8 +66,8 @@ export function PromoAdmin() {
           method: 'POST',
           body: JSON.stringify({
             code: String(form.get('code') || ''),
-            discount_percent: Number(form.get('discount_percent') || 0),
-            discount_amount: Number(form.get('discount_amount') || 0),
+            discount_type: discountType,
+            discount_value: Number(form.get('discount_value') || 0),
             valid_until: String(form.get('valid_until') || '') || null,
             active: true
           })
@@ -76,11 +77,14 @@ export function PromoAdmin() {
       }} className="card grid gap-3 p-5 md:grid-cols-2">
         <input className="input" name="code" placeholder="Promo code" required />
         <input className="input" name="valid_until" type="datetime-local" />
-        <input className="input" name="discount_percent" type="number" min="0" max="100" placeholder="Discount percent" />
-        <input className="input" name="discount_amount" type="number" min="0" step=".01" placeholder="Discount amount GHS" />
+        <select className="input" value={discountType} onChange={event => setDiscountType(event.target.value as 'PERCENTAGE' | 'AMOUNT')}>
+          <option value="PERCENTAGE">Percentage</option>
+          <option value="AMOUNT">Fixed amount (GHS)</option>
+        </select>
+        <input className="input" name="discount_value" type="number" min="0.01" max={discountType === 'PERCENTAGE' ? 100 : undefined} step={discountType === 'PERCENTAGE' ? '0.01' : '0.01'} placeholder={discountType === 'PERCENTAGE' ? 'Discount percentage' : 'Discount amount GHS'} required />
         <button className="btn btn-primary md:col-span-2">Create Promo Code</button>
       </form>
-      <div className="card">{rows.map(row => <div key={String(row.id)} className="flex items-center justify-between border-b p-4 last:border-0"><b>{String(row.code)}</b><span className="text-sm text-slate-500">{String(row.discount_percent)}% / GHS {String(row.discount_amount)}</span></div>)}</div>
+      <div className="card">{rows.map(row => <div key={String(row.id)} className="flex items-center justify-between border-b p-4 last:border-0"><b>{String(row.code)}</b><span className="text-sm text-slate-500">{row.discount_type === 'AMOUNT' ? `GHS ${String(row.discount_amount)} off` : `${String(row.discount_percent)}% off`}</span></div>)}</div>
     </div>
   );
 }

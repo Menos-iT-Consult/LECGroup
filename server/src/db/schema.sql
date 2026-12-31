@@ -287,12 +287,20 @@ CREATE TABLE IF NOT EXISTS media_items (
 CREATE TABLE IF NOT EXISTS promo_codes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code VARCHAR UNIQUE NOT NULL,
+  discount_type VARCHAR NOT NULL DEFAULT 'PERCENTAGE' CHECK (discount_type IN ('PERCENTAGE','AMOUNT')),
   discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0,
   discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
   valid_until TIMESTAMPTZ,
   active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE promo_codes
+  ADD COLUMN IF NOT EXISTS discount_type VARCHAR NOT NULL DEFAULT 'PERCENTAGE';
+
+ALTER TABLE promo_codes DROP CONSTRAINT IF EXISTS promo_codes_discount_type_check;
+ALTER TABLE promo_codes ADD CONSTRAINT promo_codes_discount_type_check
+  CHECK (discount_type IN ('PERCENTAGE','AMOUNT'));
 
 CREATE TABLE IF NOT EXISTS waiting_list (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

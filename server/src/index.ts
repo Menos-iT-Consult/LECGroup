@@ -996,9 +996,11 @@ app.post('/api/registrations', async (req, res, next) => {
     let discountAmount = 0;
     let promoCode = data.promo_code?.trim().toUpperCase() || null;
     if (promoCode) {
-      const promo = await pool.query<{ discount_percent: string; discount_amount: string }>(`SELECT discount_percent,discount_amount FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [promoCode]);
+      const promo = await pool.query<{ discount_type: 'PERCENTAGE' | 'AMOUNT'; discount_percent: string; discount_amount: string }>(`SELECT discount_type,discount_percent,discount_amount FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [promoCode]);
       if (!promo.rows.length) return res.status(400).json({ error: 'Promo code is invalid or expired' });
-      discountAmount = Math.min(tierPrice, Math.max(0, Number(promo.rows[0].discount_amount) || (tierPrice * Number(promo.rows[0].discount_percent) / 100)));
+        discountAmount = promo.rows[0].discount_type === 'AMOUNT'
+          ? Math.min(tierPrice, Math.max(0, Number(promo.rows[0].discount_amount)))
+          : Math.min(tierPrice, Math.max(0, tierPrice * Number(promo.rows[0].discount_percent) / 100));
     }
     const chargeAmount = Math.max(0, tierPrice - discountAmount);
     const requiresPayment = chargeAmount > 0 && (selectedTier !== undefined || program.is_paid);
@@ -1101,7 +1103,7 @@ app.post('/api/waiting-list', async (req, res, next) => {
 app.post('/api/promo-codes/validate', async (req, res, next) => {
   try {
     const code = z.object({ code: z.string().trim().min(1) }).parse(req.body).code;
-    const { rows } = await pool.query(`SELECT * FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [code]);
+    const { rows } = await pool.query(`SELECT id,code,discount_type,discount_percent,discount_amount,valid_until,active FROM promo_codes WHERE UPPER(code)=UPPER($1) AND active=true AND (valid_until IS NULL OR valid_until >= NOW())`, [code]);
     if (!rows.length) return res.status(404).json({ error: 'Promo code is invalid or expired' });
     res.json(rows[0]);
   } catch (error) { next(error); }
@@ -2351,8 +2353,19 @@ app.get('/api/admin/promo-codes', requireAdmin, requireRoles('SUPER_ADMIN','FINA
 
 app.post('/api/admin/promo-codes', requireAdmin, requireRoles('SUPER_ADMIN','FINANCE'), async (req, res, next) => {
   try {
-    const data = z.object({ code: z.string().trim().min(2), discount_percent: z.coerce.number().min(0).max(100).optional(), discount_amount: z.coerce.number().min(0).optional(), valid_until: z.string().nullable().optional(), active: z.boolean().optional() }).parse(req.body);
-    const { rows } = await pool.query(`INSERT INTO promo_codes (code,discount_percent,discount_amount,valid_until,active) VALUES (UPPER($1),$2,$3,$4,$5) RETURNING *`, [data.code,data.discount_percent || 0,data.discount_amount || 0,data.valid_until || null,data.active !== false]);
+    const data = z.object({
+      code: z.string().trim().min(2),
+      discount_type: z.enum(['PERCENTAGE','AMOUNT']),
+      discount_value: z.coerce.number().positive(),
+      valid_until: z.string().nullable().optional(),
+      active: z.boolean().optional()
+    }).parse(req.body);
+    if (data.discount_type === 'PERCENTAGE' && data.discount_value > 100) {
+      return res.status(400).json({ error: 'Percentage discount cannot exceed 100' });
+    }
+    const discountPercent = data.discount_type === 'PERCENTAGE' ? data.discount_value : 0;
+    const discountAmount = data.discount_type === 'AMOUNT' ? data.discount_value : 0;
+    const { rows } = await pool.query(`INSERT INTO promo_codes (code,discount_type,discount_percent,discount_amount,valid_until,active) VALUES (UPPER($1),$2,$3,$4,$5,$6) RETURNING *`, [data.code,data.discount_type,discountPercent,discountAmount,data.valid_until || null,data.active !== false]);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
 });
